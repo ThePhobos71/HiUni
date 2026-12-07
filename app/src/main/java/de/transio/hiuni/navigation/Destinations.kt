@@ -119,20 +119,27 @@ sealed class Destination(val route: String, val label: String, val icon: ImageVe
     }
 
     companion object {
-        // Default Primary-Tabs — User kann via NavSettings überschreiben.
-        val defaultPrimary: List<Destination> = listOf(Home, Calendar, Mensa, Courses, Email)
+        // Die Listen sind `by lazy`: Wird ein Unterobjekt (z.B. `Destination.Grades`) vor
+        // der Basisklasse geladen, läuft dieser Companion-Initialisierer, während das
+        // Unterobjekt selbst noch nicht fertig ist. Eine sofort gebaute Liste enthielte
+        // dann `null` an seiner Stelle. Lazy baut die Listen erst beim ersten Zugriff.
+
+        // Default Primary-Tabs, der User kann sie via NavSettings überschreiben.
+        val defaultPrimary: List<Destination> by lazy { listOf(Home, Calendar, Mensa, Courses, Email) }
 
         // Settings reachable via Home-Quicktile/Cog; Movies via Home-Teaser; Bib Stub bis Phase 3.
         @Deprecated("Use NavTabsViewModel.tabs for the user-configurable list")
-        val primary: List<Destination> = defaultPrimary
+        val primary: List<Destination> get() = defaultPrimary
         // Reihenfolge im Drawer/Schnellzugriff: User-Anchor-Items zuerst (Profile,
         // Settings, Notifications, Search), dann Feature-Tabs, About ganz unten.
-        val secondary: List<Destination> = listOf(
-            Profile, Settings, Notifications, Search,
-            Movies, Bib, Rooms, Lecturers, Todos, Sport, Exams, Grades, Learnweb,
-            About
-        )
-        val all: List<Destination> = defaultPrimary + secondary
+        val secondary: List<Destination> by lazy {
+            listOf(
+                Profile, Settings, Notifications, Search,
+                Movies, Bib, Rooms, Lecturers, Todos, Sport, Exams, Grades, Learnweb,
+                About
+            )
+        }
+        val all: List<Destination> by lazy { defaultPrimary + secondary }
 
         fun fromRoute(route: String?): Destination? = when (route) {
             Home.route -> Home
