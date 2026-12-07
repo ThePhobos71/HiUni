@@ -118,7 +118,9 @@ LSF / Stud.IP hängen hinter CAS-SSO. **Status:** CAS-SSO ist inzwischen impleme
 | QR-Code + Barcode | 🌱 | ZXing-Library oder manuelle Composable mit Canvas |
 | Semesterticket-Info | 🌱 | Statischer Text aus Settings; oder Foto vom echten Ticket lokal speichern |
 | Mensa-Guthaben-Übersicht | ⚠️ | STW-API ohne öffentlichen Guthaben-Endpoint. **Workaround**: lokales Tracking — User trägt Aufladungen manuell ein, App rechnet runter bei "Essen gekauft"-Tap |
-| Schnellzugriff zu allen Screens | ✅ | Quick-Grid in `ProfileScreen.kt` aus `Destination.all` (ohne Home/Profil/Settings, Settings als eigene Hero-Tile) + Matrikelnummer-Copy |
+| Kontodaten kompakt | ✅ | Ein Block oben in `ProfileScreen.kt`: Avatar mit Initialen, Name, UID; Mail antippen öffnet mailto, Matrikel antippen kopiert (Toast, Haptik); ohne Anmeldung Hinweis mit Knopf zu den Einstellungen |
+| Ziele als gruppierte Liste | ✅ | Schlanke Zeilen in den Abschnitten Studium, Campus, Freizeit, App (`ProfileGrouping`, reine Funktion); Ziele der unteren Leiste (laut `navigationOrder`) fehlen, Einstellungen bleibt immer; Ziele ohne Zuordnung landen in "Weitere". Design: `docs/superpowers/specs/2026-12-07-profilseite-design.md` |
+| Live-Infos in den Zeilen | ✅ | Nur aus lokalen Flows, kein Sync (`ProfileViewModel`, Texte in `ProfileInfoText`): Notenschnitt, nächste Klausur, offene Aufgaben, Learnweb-Kurse, zuletzt gewählter Campus, Mensa-Standort. Noten, Klausuren und Learnweb nur bei Anmeldung; sonst ruhiger Untertitel |
 
 ### Einstellungen
 

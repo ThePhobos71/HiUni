@@ -15,13 +15,26 @@ import javax.inject.Inject
 const val MIN_NAV_TABS = 2
 const val MAX_NAV_TABS = 5
 
+/**
+ * Liest die gespeicherte Tab-Reihenfolge (`SettingsDataStore.navigationOrder`,
+ * Routen mit Komma getrennt). Leer oder unlesbar ergibt die Standard-Tabs. Auch die
+ * Profilseite nutzt das, um die Ziele der unteren Leiste auszublenden.
+ */
+fun decodeNavTabs(stored: String): List<Destination> =
+    stored.split(',')
+        .mapNotNull { it.trim().takeIf { s -> s.isNotEmpty() } }
+        .mapNotNull { Destination.fromRoute(it) }
+        .distinctBy { it.route }
+        .take(MAX_NAV_TABS)
+        .ifEmpty { Destination.defaultPrimary }
+
 @HiltViewModel
 class NavTabsViewModel @Inject constructor(
     private val settings: SettingsDataStore
 ) : ViewModel() {
 
     val tabs: StateFlow<List<Destination>> = settings.navigationOrder
-        .map { stored -> decode(stored).ifEmpty { Destination.defaultPrimary } }
+        .map { stored -> decodeNavTabs(stored) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(60_000), Destination.defaultPrimary)
 
     val availableForAdd: StateFlow<List<Destination>> = tabs
@@ -64,11 +77,4 @@ class NavTabsViewModel @Inject constructor(
     private suspend fun persist(list: List<Destination>) {
         settings.setNavigationOrder(list.joinToString(",") { it.route })
     }
-
-    private fun decode(stored: String): List<Destination> =
-        stored.split(',')
-            .mapNotNull { it.trim().takeIf { s -> s.isNotEmpty() } }
-            .mapNotNull { Destination.fromRoute(it) }
-            .distinctBy { it.route }
-            .take(MAX_NAV_TABS)
 }
