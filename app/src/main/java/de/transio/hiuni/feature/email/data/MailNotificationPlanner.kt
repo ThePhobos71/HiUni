@@ -46,13 +46,20 @@ object MailNotificationPlanner {
     const val MAX_INDIVIDUAL = 8
 
     /**
-     * Freier Bereich: Bib endet bei -768 Mio., Vorlesungs-Erinnerungen bei knapp
-     * -800 Mio., Aufgaben beginnen bei -1 Mrd., Noten/Kurse liegen oberhalb von -470 Mio.
+     * Bib endet bei -768 Mio., Aufgaben beginnen bei -1 Mrd., Noten/Kurse liegen
+     * oberhalb von -470 Mio. Der Bereich überschneidet sich mit den IDs der
+     * Laufende-Vorlesung-Mitteilung (`LiveLecturePlanner`). Das ist unkritisch, weil
+     * jene mit Tag gepostet wird (Mitteilungen kollidieren nicht) und der Tipp-Intent
+     * eine eigene Data-URI trägt (`NotificationPresenter.contentIntentData`).
      */
     private const val ID_BASE = -800_000_000
     private const val ID_SPAN = 150_000_000L
 
     private const val REF_PREFIX = "email_uid:"
+
+    /** Texte der Meldung bei aktiver Mail-Sperre. */
+    const val LOCKED_TITLE = "Neue E-Mail"
+    const val LOCKED_BODY = "Entsperren, um sie zu lesen."
 
     fun systemIdFor(uid: Long): Int = ID_BASE - Math.floorMod(uid, ID_SPAN).toInt()
 
@@ -76,8 +83,18 @@ object MailNotificationPlanner {
                 MailPost(
                     uid = mail.uid,
                     systemId = systemIdFor(mail.uid),
-                    title = mail.fromName?.takeIf { it.isNotBlank() } ?: mail.fromAddress,
-                    body = mail.subject.takeIf { it.isNotBlank() } ?: "(kein Betreff)",
+                    // Mit Mail-Sperre verrät die Meldung nichts über die Mail: sie steht
+                    // auf dem Sperrbildschirm und im Push-Center, beides ohne Sperre.
+                    title = if (mailLockEnabled) {
+                        LOCKED_TITLE
+                    } else {
+                        mail.fromName?.takeIf { it.isNotBlank() } ?: mail.fromAddress
+                    },
+                    body = if (mailLockEnabled) {
+                        LOCKED_BODY
+                    } else {
+                        mail.subject.takeIf { it.isNotBlank() } ?: "(kein Betreff)"
+                    },
                     refKey = refKeyFor(mail.uid),
                     actions = NotificationActionPlanner.mailActions(listOf(mail.uid), mailLockEnabled)
                 )

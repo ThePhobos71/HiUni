@@ -44,7 +44,7 @@ class MailNotificationPlannerTest {
 
     @Test
     fun `eine Meldung je Mail mit Absender als Titel und Betreff als Text`() {
-        val posts = MailNotificationPlanner.posts(listOf(notice(2), notice(3, from = null, subject = "")), mailLockEnabled = true)
+        val posts = MailNotificationPlanner.posts(listOf(notice(2), notice(3, from = null, subject = "")), mailLockEnabled = false)
         assertEquals(listOf(3L, 2L), posts.map { it.uid })
         val first = posts.first()
         assertEquals("pa@uni-hildesheim.de", first.title)
@@ -62,6 +62,17 @@ class MailNotificationPlannerTest {
             listOf(NotificationActionSpec.MarkMailsRead(listOf(5L)), NotificationActionSpec.ArchiveMail(5L)),
             post.actions
         )
+    }
+
+    @Test
+    fun `mit Mail-Sperre verraet die Meldung weder Absender noch Betreff`() {
+        val post = MailNotificationPlanner.posts(listOf(notice(7, from = "Prüfungsamt", subject = "Ihre Note")), mailLockEnabled = true).single()
+        assertEquals("Neue E-Mail", post.title)
+        assertFalse(post.body.contains("Note"))
+        assertFalse(post.title.contains("Prüfungsamt"))
+        assertFalse(post.body.contains("Prüfungsamt"))
+        // Der Sprung zur Mail bleibt erhalten, geöffnet wird erst nach dem Entsperren.
+        assertEquals(7L, post.uid)
     }
 
     @Test

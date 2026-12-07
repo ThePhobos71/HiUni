@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -245,7 +246,12 @@ private fun LecturersBody(
         }
         overview.weekly.forEach { day ->
             item(key = "day-${day.day}") { SectionLabel(LecturerSchedulePlanner.dayLabel(day.day)) }
-            items(day.entries, key = { "w-${day.day}-${it.term.courseTitle}-${it.startMinute}-${it.term.location}" }) { entry ->
+            // Index im Schlüssel: zwei Gruppen derselben Übung können Tag, Zeit, Titel und
+            // Raum teilen, doppelte Schlüssel ließen die LazyColumn abstürzen.
+            itemsIndexed(
+                day.entries,
+                key = { index, it -> "w-${day.day}-$index-${it.term.courseTitle}-${it.startMinute}" }
+            ) { _, entry ->
                 TermCard(
                     time = entry.timeText,
                     term = entry.term,
@@ -256,7 +262,10 @@ private fun LecturersBody(
         }
         if (overview.singles.isNotEmpty()) {
             item(key = "singles") { SectionLabel("Einzeltermine") }
-            items(overview.singles, key = { "s-${it.date}-${it.startMinute}-${it.term.courseTitle}" }) { occ ->
+            itemsIndexed(
+                overview.singles,
+                key = { index, it -> "s-$index-${it.date}-${it.startMinute}-${it.term.courseTitle}" }
+            ) { _, occ ->
                 TermCard(
                     time = "${LecturerSchedulePlanner.dateLabel(occ.date)}, " +
                         "${LecturerSchedulePlanner.clock(occ.startMinute)} bis ${LecturerSchedulePlanner.clock(occ.endMinute)}",

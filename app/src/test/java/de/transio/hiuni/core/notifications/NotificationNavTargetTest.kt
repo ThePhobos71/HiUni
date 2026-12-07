@@ -2,6 +2,7 @@ package de.transio.hiuni.core.notifications
 
 import de.transio.hiuni.core.notifications.data.NotificationKind
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 /** Tap-Ziel der OS-Notification je [NotificationKind]. */
@@ -50,6 +51,16 @@ class NotificationNavTargetTest {
         assertEquals(NotificationPresenter.NAV_TARGET_COURSES, NotificationPresenter.navTargetFor(NotificationKind.COURSE))
         assertEquals(NotificationPresenter.NAV_TARGET_LEARNWEB, NotificationPresenter.navTargetFor(NotificationKind.LEARNWEB))
         assertEquals(NotificationPresenter.NAV_TARGET_CALENDAR, NotificationPresenter.navTargetFor(NotificationKind.EVENT))
+    }
+
+    @Test
+    fun `Tipp-Ziel traegt eine eigene Kennung je Meldung`() {
+        // Ohne eigene Kennung teilt sich eine Mail-Meldung den PendingIntent mit einer
+        // fremden Meldung gleicher ID (Laufende Vorlesung) und öffnet das falsche Ziel.
+        val mail = NotificationPresenter.contentIntentData(NotificationKind.MAIL, -800_004_711)
+        assertEquals("hiuni://notification/mail/-800004711", mail)
+        assertNotEquals(mail, NotificationPresenter.contentIntentData(NotificationKind.MAIL, -800_004_712))
+        assertNotEquals(mail, NotificationPresenter.contentIntentData(NotificationKind.EXAM, -800_004_711))
     }
 
     @Test

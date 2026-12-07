@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -180,6 +181,11 @@ class NotificationPresenter @Inject constructor(
             // der User bloß auf Home.
             putExtra(EXTRA_NAV_TARGET, navTargetFor(kind))
             if (mailUid != null) putExtra(EXTRA_MAIL_UID, mailUid)
+            // Eigene Kennung je Meldung: PendingIntents gelten als gleich, wenn sich nur
+            // die Extras unterscheiden. Ohne Data-URI teilte sich eine Mail-Meldung den
+            // Intent mit einer fremden Meldung gleicher ID (Laufende Vorlesung nutzt
+            // denselben Zahlenbereich) und öffnete das falsche Ziel.
+            data = Uri.parse(contentIntentData(kind, systemId))
         }
         return PendingIntent.getActivity(
             context,
@@ -247,6 +253,10 @@ class NotificationPresenter @Inject constructor(
 
         /** IMAP-UID der Mail, die ein Tipp auf eine Neue-Mail-Meldung öffnen soll. */
         const val EXTRA_MAIL_UID = "hiuni_mail_uid"
+
+        /** Data-URI des Tipp-Intents, eindeutig je Art und Meldungs-ID (siehe [contentIntent]). */
+        fun contentIntentData(kind: NotificationKind, systemId: Int): String =
+            "hiuni://notification/${kind.name.lowercase()}/$systemId"
         /** Ziel der Laufende-Vorlesung-Mitteilung (kein [NotificationKind], eigener Notifier). */
         const val NAV_TARGET_CALENDAR = "calendar"
         /** Ziel der Mitteilung „HiUni X.Y.Z verfügbar" (kein [NotificationKind], eigener Notifier). */
