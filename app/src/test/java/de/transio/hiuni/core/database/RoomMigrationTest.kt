@@ -47,23 +47,23 @@ class RoomMigrationTest {
     // region (a) Voll-Migration + Ketten-Validierung ------------------------------
 
     /**
-     * Erstellt die DB in Version 1 und lässt alle Migrationen bis Version 37
+     * Erstellt die DB in Version 1 und lässt alle Migrationen bis Version 38
      * in einem Rutsch laufen. `runMigrationsAndValidate` prüft anschließend, dass
-     * das erreichte Schema exakt dem exportierten 37.json entspricht
+     * das erreichte Schema exakt dem exportierten 38.json entspricht
      * (Tabellen, Spalten, Indizes, Typen) — das ist die zentrale
      * validateMigrations-Assertion (c).
      *
-     * Hinweis: 37.json entsteht erst beim nächsten KSP-Build. Bis dahin schlägt
+     * Hinweis: 38.json entsteht erst beim nächsten KSP-Build. Bis dahin schlägt
      * dieser Test lokal fehl (Schema-Datei fehlt); der Verify-Agent baut das Schema
      * und validiert die Kette dann vollständig.
      */
     @Test
-    fun migriert_von_version_1_auf_37_ueber_alle_migrationen() {
+    fun migriert_von_version_1_auf_38_ueber_alle_migrationen() {
         helper.createDatabase(dbName, 1).close()
 
         val db = helper.runMigrationsAndValidate(
             dbName,
-            37,
+            38,
             /* validateDroppedTables = */ true,
             *ALL_MIGRATIONS
         )
@@ -367,6 +367,35 @@ class RoomMigrationTest {
     }
 
     /**
+     * MIGRATION_37_38 legt die Learnweb-Tabellen mit Kurs-Schlüssel (Instanz plus
+     * Kurs-ID) neu an. Version 37 war unveröffentlicht; Zeilen aus 37 entfallen.
+     */
+    @Test
+    fun migration_37_38_legt_learnweb_tabellen_mit_kursschluessel_neu_an() {
+        val db37 = helper.createDatabase(dbName, 37)
+        db37.execSQL(
+            "INSERT INTO learnweb_files (fileKey, courseId, kind, sectionIndex, sectionName, position, " +
+                "name, subfolder, url, isNew, removedRemotely, firstSeenAt) VALUES " +
+                "('c1:res:2', 1, 'FILE', 0, 'S', 0, 'A', '', 'u', 0, 0, 5)"
+        )
+        MIGRATION_37_38.migrate(db37)
+        db37.query("SELECT COUNT(*) FROM learnweb_files").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals(0, c.getInt(0))
+        }
+        db37.execSQL(
+            "INSERT INTO learnweb_files (fileKey, courseKey, kind, sectionIndex, sectionName, position, " +
+                "name, subfolder, url, isNew, removedRemotely, firstSeenAt, revisionCheckedAt) VALUES " +
+                "('learnweb2099-1:res:2', 'learnweb2099-1', 'FILE', 0, 'S', 0, 'A', '', 'u', 0, 0, 5, 7)"
+        )
+        db37.execSQL(
+            "INSERT INTO learnweb_file_listings (courseKey, courseId, courseName, courseUrl, listedAt, otherCount) " +
+                "VALUES ('learnweb2099-1', 1, 'Kurs', 'u', 5, 0)"
+        )
+        db37.close()
+    }
+
+    /**
      * MIGRATION_36_37 legt die Tabellen für Learnweb-Dateien an. Bestehende Daten
      * bleiben unberührt, eine geladene Datei lässt sich danach speichern.
      */
@@ -558,16 +587,16 @@ class RoomMigrationTest {
 
     /**
      * Spiegelt MigrationListTest auf SQL-Ebene: die Migrations-Kette muss vom
-     * exportierten Start-Schema (v1) lückenlos bis zur DB-Version (v37) laufen.
+     * exportierten Start-Schema (v1) lückenlos bis zur DB-Version (v38) laufen.
      * Wenn ALL_MIGRATIONS eine Version überspringt, wirft Room hier eine
      * IllegalStateException statt still das falsche Schema zu produzieren.
      */
     @Test
-    fun kette_deckt_alle_versionen_von_1_bis_37_ab() {
+    fun kette_deckt_alle_versionen_von_1_bis_38_ab() {
         val start = ALL_MIGRATIONS.minOf { it.startVersion }
         val end = ALL_MIGRATIONS.maxOf { it.endVersion }
         assertEquals(1, start)
-        assertEquals(37, end)
+        assertEquals(38, end)
 
         helper.createDatabase(dbName, start).close()
         // Wenn eine Version fehlt, findet Room keinen Pfad und wirft — der Test

@@ -13,6 +13,7 @@ import de.transio.hiuni.core.notifications.lecture.LiveLectureScheduler
 import de.transio.hiuni.core.push.PushRegistrationScheduler
 import de.transio.hiuni.core.push.PushServerConfig
 import de.transio.hiuni.core.sync.LoginSyncOrchestrator
+import de.transio.hiuni.feature.learnweb.files.LearnwebFilesAccountGuard
 import de.transio.hiuni.core.sync.LsfSyncScheduler
 import de.transio.hiuni.core.sync.PrefetchOrchestrator
 import de.transio.hiuni.core.sync.ReminderRestorer
@@ -46,6 +47,7 @@ class HiUniApplication : Application(), Configuration.Provider {
     @Inject lateinit var updateCheckScheduler: UpdateCheckScheduler
     @Inject lateinit var updateCheckService: UpdateCheckService
     @Inject lateinit var apkDownloader: ApkDownloader
+    @Inject lateinit var learnwebFilesAccountGuard: LearnwebFilesAccountGuard
 
     /** App-scoped Scope für Fire-and-forget-Startup-Jobs (kein UI-Lifecycle). */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -69,6 +71,8 @@ class HiUniApplication : Application(), Configuration.Provider {
         // not-auth → auth Transition. Muss hier laufen (nicht im ViewModel),
         // damit der allererste CAS-Login im Onboarding-Flow den Sync auslöst.
         loginSyncOrchestrator.start()
+        // Learnweb-Kursmaterial gehört zum angemeldeten Konto: beim Abmelden löschen.
+        learnwebFilesAccountGuard.start()
         initFirstSemester()
         restoreReminders()
         // Laufende-Vorlesung-Mitteilung: beobachtet Stundenplan und Schalter und

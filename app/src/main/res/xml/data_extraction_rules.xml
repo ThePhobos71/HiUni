@@ -9,7 +9,13 @@
         <include .../>
         <exclude .../>
         -->
+        <!-- Learnweb-Kursmaterial bleibt auf dem Gerät (Urheberrecht der Lehrenden). -->
+        <exclude domain="file" path="learnweb/" />
     </cloud-backup>
+    <device-transfer>
+        <!-- Learnweb-Kursmaterial wird nicht auf ein anderes Gerät übertragen. -->
+        <exclude domain="file" path="learnweb/" />
+    </device-transfer>
     <!--
     <device-transfer>
         <include .../>

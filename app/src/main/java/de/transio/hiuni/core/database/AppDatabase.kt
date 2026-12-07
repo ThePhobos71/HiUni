@@ -53,7 +53,7 @@ import de.transio.hiuni.feature.todos.data.TodoEntity
         LearnwebFile::class,
         LearnwebFileListing::class
     ],
-    version = 37,
+    version = 38,
     exportSchema = true
 )
 @TypeConverters(Converters::class)

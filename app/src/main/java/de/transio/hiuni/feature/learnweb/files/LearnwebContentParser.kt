@@ -70,8 +70,10 @@ object LearnwebContentParser {
 
     fun parseCoursePage(html: String, pageUrl: String): ParsedCourseContent {
         val main = mainRegion(Jsoup.parse(html, pageUrl))
+        val base = instanceBase(pageUrl) ?: return ParsedCourseContent(emptyList(), 0)
+        val own: (String) -> Boolean = { isOwnUrl(it, base) }
         val sectionElements = main.select("li.section, li.course-section").distinct()
-        if (sectionElements.isEmpty()) return parseWithoutSections(main)
+        if (sectionElements.isEmpty()) return parseWithoutSections(main, own)
 
         val seen = HashSet<String>()
         var otherCount = 0
@@ -82,30 +84,37 @@ object LearnwebContentParser {
                 .filter { it.closest("li.section, li.course-section") == section }
             activityCount += activities.size
             for (activity in activities) {
+                val isLabel = activity.hasClass("modtype_label")
                 when {
-                    activity.hasClass("modtype_resource") || activity.selectFirst(RESOURCE_LINK) != null &&
-                        !activity.hasClass("modtype_label") -> resourceOf(activity)?.let { items.addIfNew(it, seen) }
-                    activity.hasClass("modtype_folder") || activity.selectFirst(FOLDER_LINK) != null &&
-                        !activity.hasClass("modtype_label") -> folderOf(activity)?.let { items.addIfNew(it, seen) }
+                    !isLabel && (activity.hasClass("modtype_resource") || activity.selectFirst(RESOURCE_LINK) != null) -> {
+                        val resource = resourceOf(activity, own)
+                        if (resource != null) items.addIfNew(resource, seen) else otherCount++
+                    }
+                    !isLabel && (activity.hasClass("modtype_folder") || activity.selectFirst(FOLDER_LINK) != null) -> {
+                        val folder = folderOf(activity, own)
+                        if (folder != null) items.addIfNew(folder, seen) else otherCount++
+                    }
                     else -> {
-                        val embedded = embeddedIn(activity)
-                        embedded.forEach { items.addIfNew(it, seen) }
-                        if (!activity.hasClass("modtype_label")) otherCount++
+                        val links = activity.select(PLUGINFILE_LINK)
+                        links.filter { own(it.absUrl("href")) }.mapNotNull(::embeddedOf).forEach { items.addIfNew(it, seen) }
+                        // Fremde Datei-Links gehen nur im Browser.
+                        otherCount += links.count { !own(it.absUrl("href")) }
+                        if (!isLabel) otherCount++
                     }
                 }
             }
             // Datei-Links in der Abschnittsbeschreibung (außerhalb der Aktivitäten).
-            section.select(PLUGINFILE_LINK)
+            val summaryLinks = section.select(PLUGINFILE_LINK)
                 .filter { it.closest("li.activity") == null && it.closest("li.section, li.course-section") == section }
-                .mapNotNull(::embeddedOf)
-                .forEach { items.addIfNew(it, seen) }
+            summaryLinks.filter { own(it.absUrl("href")) }.mapNotNull(::embeddedOf).forEach { items.addIfNew(it, seen) }
+            otherCount += summaryLinks.count { !own(it.absUrl("href")) }
             if (items.isEmpty()) null else ParsedSection(sectionName(section), items)
         }
 
         val sectionPages = if (activityCount == 0 && sections.isEmpty()) {
             sectionElements.flatMap { it.select(SECTION_PAGE_LINK) }
                 .map { it.absUrl("href") }
-                .filter { it.isNotBlank() }
+                .filter { it.isNotBlank() && own(it) }
                 .distinct()
         } else emptyList()
 
@@ -115,7 +124,8 @@ object LearnwebContentParser {
     /** Dateien einer Ordnerseite. Doppelte Links (Baum und Liste) zählen einmal. */
     fun parseFolderPage(html: String, pageUrl: String): List<ParsedFolderFile> {
         val main = mainRegion(Jsoup.parse(html, pageUrl))
-        return folderFilesIn(main)
+        val base = instanceBase(pageUrl) ?: return emptyList()
+        return folderFilesIn(main) { isOwnUrl(it, base) }
     }
 
     /**
@@ -124,6 +134,7 @@ object LearnwebContentParser {
      */
     fun findFileLinkInResourcePage(html: String, pageUrl: String): String? {
         val main = mainRegion(Jsoup.parse(html, pageUrl))
+        val base = instanceBase(pageUrl) ?: return null
         val candidates = sequenceOf(
             main.select(".resourceworkaround a[href*=pluginfile.php]").map { it.absUrl("href") },
             main.select("object[data*=pluginfile.php]").map { it.absUrl("data") },
@@ -131,8 +142,47 @@ object LearnwebContentParser {
             main.select("a[href*=pluginfile.php][href*=/mod_resource/]").map { it.absUrl("href") },
             main.select("img[src*=pluginfile.php][src*=/mod_resource/]").map { it.absUrl("src") }
         )
-        return candidates.flatten().firstOrNull { it.isNotBlank() }
+        return candidates.flatten().firstOrNull { it.isNotBlank() && isOwnUrl(it, base) }
     }
+
+    /**
+     * Basis der Learnweb-Instanz einer Seite, etwa `https://host/learnweb2026`:
+     * alles vor `/course/`, `/mod/`, `/pluginfile.php` oder `/login/`. Null, wenn
+     * die URL keinem dieser Muster folgt.
+     */
+    fun instanceBase(url: String): String? {
+        val uri = runCatching { URI(url) }.getOrNull() ?: return null
+        val scheme = uri.scheme?.lowercase() ?: return null
+        val host = uri.host?.lowercase() ?: return null
+        val path = uri.rawPath ?: return null
+        val cut = INSTANCE_MARKERS.mapNotNull { m -> path.indexOf(m).takeIf { it >= 0 } }.minOrNull() ?: return null
+        val port = if (uri.port >= 0) ":${uri.port}" else ""
+        return "$scheme://$host$port${path.substring(0, cut)}"
+    }
+
+    /**
+     * Gehört [url] zur Instanz [base]? Gleiches Schema, gleicher Host, gleicher Port
+     * und Pfad unterhalb der Basis. Alles andere (fremder Host, http statt https,
+     * andere Jahresinstanz) ist nie eine ladbare Datei.
+     */
+    fun isOwnUrl(url: String, base: String): Boolean {
+        val target = runCatching { URI(url) }.getOrNull() ?: return false
+        val own = runCatching { URI(base) }.getOrNull() ?: return false
+        if (!target.scheme.equals(own.scheme, ignoreCase = true)) return false
+        if (!target.host.equals(own.host, ignoreCase = true) || target.host == null) return false
+        if (target.port != own.port) return false
+        val basePath = own.rawPath.orEmpty().trimEnd('/')
+        return target.rawPath.orEmpty().startsWith("$basePath/")
+    }
+
+    /**
+     * Wie `LearnwebClient`: eine angemeldete Moodle-Seite trägt den Abmelde-Link
+     * (`logout.php`) oder "Sie sind angemeldet als". Login-Seiten (Moodle oder CAS)
+     * haben beides nicht.
+     */
+    fun looksAuthenticated(html: String): Boolean =
+        html.contains("logout.php", ignoreCase = true) ||
+            html.contains("Sie sind angemeldet als", ignoreCase = true)
 
     /** Revisionsnummer aus einem Datei-Link `.../mod_resource/content/<rev>/...`, sonst null. */
     fun revisionOf(url: String): String? = REVISION_REGEX.find(url)?.groupValues?.get(1)
@@ -143,11 +193,16 @@ object LearnwebContentParser {
 
     // ---- intern ------------------------------------------------------------
 
-    private fun parseWithoutSections(main: Element): ParsedCourseContent {
+    private fun parseWithoutSections(main: Element, own: (String) -> Boolean): ParsedCourseContent {
         val seen = HashSet<String>()
         val items = mutableListOf<ParsedItem>()
+        var otherCount = 0
         for (link in main.select("$RESOURCE_LINK, $FOLDER_LINK, $PLUGINFILE_LINK")) {
             val href = link.absUrl("href")
+            if (!own(href)) {
+                otherCount++
+                continue
+            }
             val item: ParsedItem? = when {
                 href.contains("/mod/resource/view.php") -> cmIdOf(href)?.let {
                     ParsedResource(it, link.text().trim().ifBlank { "Datei" }, null, stripFragment(href))
@@ -160,26 +215,25 @@ object LearnwebContentParser {
             item?.let { items.addIfNew(it, seen) }
         }
         val sections = if (items.isEmpty()) emptyList() else listOf(ParsedSection(FALLBACK_SECTION, items))
-        return ParsedCourseContent(sections, otherCount = 0)
+        return ParsedCourseContent(sections, otherCount)
     }
 
-    private fun resourceOf(activity: Element): ParsedResource? {
+    private fun resourceOf(activity: Element, own: (String) -> Boolean): ParsedResource? {
         val link = activity.selectFirst(RESOURCE_LINK) ?: return null
         val href = link.absUrl("href")
+        if (!own(href)) return null
         val cmId = cmIdOf(href) ?: return null
         return ParsedResource(cmId, activityName(activity, link), iconType(activity), stripFragment(href))
     }
 
-    private fun folderOf(activity: Element): ParsedFolder? {
+    private fun folderOf(activity: Element, own: (String) -> Boolean): ParsedFolder? {
         val link = activity.selectFirst(FOLDER_LINK) ?: return null
         val href = link.absUrl("href")
+        if (!own(href)) return null
         val cmId = cmIdOf(href) ?: return null
-        val inline = folderFilesIn(activity).takeIf { it.isNotEmpty() }
+        val inline = folderFilesIn(activity, own).takeIf { it.isNotEmpty() }
         return ParsedFolder(cmId, activityName(activity, link), stripFragment(href), inline)
     }
-
-    private fun embeddedIn(activity: Element): List<ParsedEmbedded> =
-        activity.select(PLUGINFILE_LINK).mapNotNull(::embeddedOf)
 
     private fun embeddedOf(link: Element): ParsedEmbedded? {
         val url = stripQuery(link.absUrl("href"))
@@ -187,10 +241,11 @@ object LearnwebContentParser {
         return ParsedEmbedded(name, LearnwebFileTypes.typeKeyForName(name), url)
     }
 
-    private fun folderFilesIn(root: Element): List<ParsedFolderFile> {
+    private fun folderFilesIn(root: Element, own: (String) -> Boolean): List<ParsedFolderFile> {
         val seen = HashSet<String>()
         return root.select("a[href*=pluginfile.php][href*=/mod_folder/content/]").mapNotNull { link ->
             val url = stripQuery(link.absUrl("href"))
+            if (!own(url)) return@mapNotNull null
             val path = decodedPath(url).substringAfter("/mod_folder/content/", "")
                 .substringAfter('/', "")
                 .trim('/')
@@ -248,6 +303,7 @@ object LearnwebContentParser {
     private const val PLUGINFILE_LINK = "a[href*=pluginfile.php]"
     private const val SECTION_PAGE_LINK = "a[href*=course/section.php], a[href*=course/view.php][href*=section=]"
 
+    private val INSTANCE_MARKERS = listOf("/course/", "/mod/", "/pluginfile.php", "/login/")
     private val CM_ID_REGEX = Regex("""[?&]id=(\d+)""")
     private val ICON_TYPE_REGEX = Regex("""/f/([a-z0-9_-]+)""")
     private val REVISION_REGEX = Regex("""/mod_resource/content/(\d+)/""")

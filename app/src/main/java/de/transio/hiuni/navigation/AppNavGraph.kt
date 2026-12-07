@@ -352,7 +352,7 @@ fun AppNavGraph(
         ) { entry ->
             CoursesScreen(
                 initialLsfId = entry.arguments?.getString("lsfId"),
-                onOpenLearnwebFiles = { courseId -> navController.navigate(Destination.LearnwebFiles.route(courseId)) }
+                onOpenLearnwebFiles = { courseKey -> navController.navigate(Destination.LearnwebFiles.route(courseKey)) }
             )
         }
         tabComposable(Destination.Bib.route) {
@@ -456,12 +456,12 @@ fun AppNavGraph(
         tabComposable(Destination.Learnweb.route) {
             LearnwebScreen(
                 onOpenSettings = { navigate(Destination.Settings) },
-                onOpenFiles = { courseId -> navController.navigate(Destination.LearnwebFiles.route(courseId)) }
+                onOpenFiles = { courseKey -> navController.navigate(Destination.LearnwebFiles.route(courseKey)) }
             )
         }
         pushComposable(
             route = Destination.LearnwebFiles.ROUTE_PATTERN,
-            arguments = listOf(navArgument("courseId") { type = NavType.LongType })
+            arguments = listOf(navArgument("courseKey") { type = NavType.StringType })
         ) {
             LearnwebFilesScreen(onBack = { navController.popBackStack() })
         }

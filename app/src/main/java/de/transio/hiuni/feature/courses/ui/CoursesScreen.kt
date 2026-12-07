@@ -71,6 +71,7 @@ import de.transio.hiuni.feature.courses.EffectiveGrade
 import de.transio.hiuni.feature.courses.GradeSource
 import de.transio.hiuni.feature.courses.data.CourseEntity
 import de.transio.hiuni.feature.learnweb.data.LearnwebCourse
+import de.transio.hiuni.feature.learnweb.files.LearnwebCourseKeys
 import de.transio.hiuni.feature.courses.semesterProgress
 import de.transio.hiuni.ui.responsive.FullWidthContent
 import de.transio.hiuni.ui.responsive.LocalWindowSizeClass
@@ -79,7 +80,7 @@ import kotlin.math.roundToInt
 @Composable
 fun CoursesScreen(
     initialLsfId: String? = null,
-    onOpenLearnwebFiles: (Long) -> Unit = {},
+    onOpenLearnwebFiles: (String) -> Unit = {},
     viewModel: CoursesViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -474,7 +475,7 @@ private fun CourseDetail(
     parent: CourseEntity?,
     effectiveGrade: EffectiveGrade,
     learnwebCourse: LearnwebCourse?,
-    onOpenLearnwebFiles: (Long) -> Unit,
+    onOpenLearnwebFiles: (String) -> Unit,
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onOpenParent: (CourseEntity) -> Unit,
@@ -732,14 +733,14 @@ private fun GradeStatusCard(course: CourseEntity, grade: EffectiveGrade, accent:
  * Zuordnung eine ruhige Zeile: nicht jede Veranstaltung hat einen Learnweb-Kurs.
  */
 @Composable
-private fun LearnwebCard(learnwebCourse: LearnwebCourse?, accent: CourseAccent, onOpen: (Long) -> Unit) {
+private fun LearnwebCard(learnwebCourse: LearnwebCourse?, accent: CourseAccent, onOpen: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val semantics = HiUniColors.semantics
     val clickable = if (learnwebCourse != null) {
         Modifier.clickable(
             onClickLabel = "Learnweb-Dateien öffnen",
             role = Role.Button,
-            onClick = { onOpen(learnwebCourse.courseId) }
+            onClick = { onOpen(LearnwebCourseKeys.of(learnwebCourse.url, learnwebCourse.courseId)) }
         )
     } else Modifier
     Surface(

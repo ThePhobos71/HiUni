@@ -53,14 +53,22 @@ object LearnwebFileTypes {
         "odp" to "application/vnd.oasis.opendocument.presentation",
         "zip" to "application/zip",
         "png" to "image/png", "jpg" to "image/jpeg", "jpeg" to "image/jpeg", "gif" to "image/gif",
-        "svg" to "image/svg+xml",
-        "txt" to "text/plain", "md" to "text/markdown",
-        "html" to "text/html", "htm" to "text/html",
+        "webp" to "image/webp",
+        "txt" to "text/plain", "md" to "text/plain",
+        // Quelltext und Modelle (etwa GAMS) als reiner Text.
+        "gms" to "text/plain", "java" to "text/plain", "py" to "text/plain", "kt" to "text/plain",
+        "c" to "text/plain", "cpp" to "text/plain", "h" to "text/plain", "sql" to "text/plain",
+        "r" to "text/plain",
         "mp4" to "video/mp4", "webm" to "video/webm", "mov" to "video/quicktime",
         "mp3" to "audio/mpeg", "m4a" to "audio/mp4", "wav" to "audio/wav"
     )
 
-    private val GENERIC_MIMES = setOf("application/octet-stream", "application/force-download", "binary/octet-stream")
+    /**
+     * Positivliste: nur diese Endungen werden per ACTION_VIEW an eine andere App
+     * gegeben. Bewusst nicht dabei: APK und andere installierbare oder ausführbare
+     * Dateien, HTML und SVG (können Skripte enthalten).
+     */
+    private val ALLOWED_MIMES: Set<String> get() = EXTENSION_TO_MIME.values.toSet()
 
     fun extensionOf(name: String): String? =
         name.substringAfterLast('.', "").lowercase(Locale.ROOT).takeIf { it.isNotBlank() && it.length <= 5 }
@@ -81,15 +89,33 @@ object LearnwebFileTypes {
         return typeKey?.let { TYPE_LABELS[it] } ?: "Datei"
     }
 
-    /** MIME-Typ fürs Öffnen: konkreter Server-Typ, sonst aus der Endung, sonst beliebiger Typ. */
-    fun mimeFor(fileName: String, serverContentType: String?): String {
+    /** Darf eine Datei dieses Namens in der App geöffnet werden? */
+    fun isOpenable(name: String): Boolean = mimeFor(name, null) != null
+
+    /**
+     * Symbolname der Kursseite, bei dem die Datei gar nicht erst geladen wird
+     * (HTML-Seiten). Unbekannte Typen werden geladen und danach an der Endung geprüft.
+     */
+    fun isBlockedTypeKey(typeKey: String?): Boolean = typeKey == "markup"
+
+    /**
+     * MIME-Typ fürs Öffnen, nur aus der Positivliste nach Dateiendung. Der Typ des
+     * Servers darf höchstens innerhalb der Liste präzisieren (gleiche Hauptart, etwa
+     * text/csv für .txt). Null heißt: nicht in der App öffnen.
+     */
+    fun mimeFor(fileName: String, serverContentType: String?): String? {
+        val byExtension = extensionOf(fileName)?.let { EXTENSION_TO_MIME[it] } ?: return null
         val server = serverContentType?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT)
-        if (!server.isNullOrBlank() && server !in GENERIC_MIMES) return server
-        return extensionOf(fileName)?.let { EXTENSION_TO_MIME[it] } ?: "*/*"
+        if (server != null && server in ALLOWED_MIMES && server != byExtension &&
+            server.substringBefore('/') == byExtension.substringBefore('/')
+        ) return server
+        return byExtension
     }
 
+    /** Endung für einen Namen ohne Endung, nur aus der Positivliste. */
     fun extensionForMime(mime: String?): String? {
         val clean = mime?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT) ?: return null
+        if (clean == "text/plain") return "txt"
         return EXTENSION_TO_MIME.entries.firstOrNull { it.value == clean }?.key
     }
 
@@ -104,7 +130,8 @@ object LearnwebFileTypes {
         val units = listOf("KB", "MB", "GB")
         var value = bytes / 1024.0
         var unit = 0
-        while (value >= 1000 && unit < units.lastIndex) {
+        // 999,95 und mehr würde auf "1000,0" gerundet: dann eine Einheit weiter.
+        while (value >= 999.95 && unit < units.lastIndex) {
             value /= 1024
             unit++
         }

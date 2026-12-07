@@ -10,6 +10,7 @@ import de.transio.hiuni.core.common.LoadStatus
 import de.transio.hiuni.feature.learnweb.data.LearnwebAssignment
 import de.transio.hiuni.feature.learnweb.data.LearnwebCourse
 import de.transio.hiuni.feature.learnweb.data.LearnwebRepository
+import de.transio.hiuni.feature.learnweb.files.LearnwebCourseKeys
 import de.transio.hiuni.feature.learnweb.files.LearnwebFilesRepository
 import de.transio.hiuni.feature.learnweb.files.LearnwebOfflineSummary
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,9 +46,23 @@ data class LearnwebUiState(
      * mit falschem Inhalt aufblitzen.
      */
     val isContentLoaded: Boolean = false,
-    /** Offline gespeicherte Learnweb-Dateien je Kurs (nur Kurse mit mindestens einer Datei). */
-    val offlineByCourse: Map<Long, LearnwebOfflineSummary> = emptyMap()
+    /** Offline gespeicherte Learnweb-Dateien je Kurs-Schlüssel (nur Kurse mit mindestens einer Datei). */
+    val offlineByCourse: Map<String, LearnwebOfflineSummary> = emptyMap()
 ) {
+    fun offlineFor(course: LearnwebCourse): LearnwebOfflineSummary? =
+        offlineByCourse[LearnwebCourseKeys.of(course.url, course.courseId)]
+
+    /**
+     * Offline-Dateien von Kursen, die nicht mehr in der Learnweb-Liste stehen
+     * (Semesterwechsel). Sie werden nie still gelöscht, sondern bleiben hier
+     * erreichbar und löschbar.
+     */
+    val formerCourses: List<LearnwebOfflineSummary>
+        get() {
+            val current = courses.mapTo(HashSet()) { LearnwebCourseKeys.of(it.url, it.courseId) }
+            return offlineByCourse.values.filter { it.courseKey !in current }.sortedBy { it.courseName ?: it.courseKey }
+        }
+
     val isRefreshing: Boolean get() = load.isRefreshing
     val errorMessage: String? get() = load.error
 }
@@ -78,7 +93,7 @@ class LearnwebViewModel @Inject constructor(
             initialSyncDone = syncDone,
             load = LoadStatus(isRefreshing = refreshing, error = err),
             isContentLoaded = true,
-            offlineByCourse = offline.associateBy { it.courseId }
+            offlineByCourse = offline.associateBy { it.courseKey }
         )
     }.stateIn(
         viewModelScope,

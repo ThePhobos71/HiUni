@@ -3,7 +3,7 @@ package de.transio.hiuni.feature.learnweb.files
 /** Ein Eintrag der frisch gelesenen Liste, bereits mit stabilem Schlüssel. */
 data class ListedFile(
     val key: String,
-    val courseId: Long,
+    val courseKey: String,
     val kind: String,
     val parentKey: String?,
     val sectionIndex: Int,
@@ -29,24 +29,24 @@ data class MergeResult(val upserts: List<LearnwebFile>, val deletes: List<String
  */
 object LearnwebFileMerge {
 
-    fun flattenCourse(courseId: Long, content: ParsedCourseContent): List<ListedFile> =
+    fun flattenCourse(courseKey: String, content: ParsedCourseContent): List<ListedFile> =
         content.sections.flatMapIndexed { sectionIndex, section ->
             section.items.mapIndexed { position, item ->
                 when (item) {
                     is ParsedResource -> ListedFile(
-                        key = "c$courseId:res:${item.cmId}", courseId = courseId,
+                        key = "$courseKey:res:${item.cmId}", courseKey = courseKey,
                         kind = LearnwebFile.KIND_FILE, parentKey = null,
                         sectionIndex = sectionIndex, sectionName = section.name, position = position,
                         name = item.name, subfolder = "", typeKey = item.typeKey, url = item.url
                     )
                     is ParsedFolder -> ListedFile(
-                        key = folderKey(courseId, item.cmId), courseId = courseId,
+                        key = folderKey(courseKey, item.cmId), courseKey = courseKey,
                         kind = LearnwebFile.KIND_FOLDER, parentKey = null,
                         sectionIndex = sectionIndex, sectionName = section.name, position = position,
                         name = item.name, subfolder = "", typeKey = null, url = item.url
                     )
                     is ParsedEmbedded -> ListedFile(
-                        key = "c$courseId:emb:${pluginfilePath(item.url)}", courseId = courseId,
+                        key = "$courseKey:emb:${pluginfilePath(item.url)}", courseKey = courseKey,
                         kind = LearnwebFile.KIND_EMBEDDED, parentKey = null,
                         sectionIndex = sectionIndex, sectionName = section.name, position = position,
                         name = item.name, subfolder = "", typeKey = item.typeKey, url = item.url
@@ -58,7 +58,7 @@ object LearnwebFileMerge {
     fun flattenFolder(folder: LearnwebFile, files: List<ParsedFolderFile>): List<ListedFile> =
         files.mapIndexed { index, file ->
             ListedFile(
-                key = "${folder.fileKey}:${file.path}", courseId = folder.courseId,
+                key = "${folder.fileKey}:${file.path}", courseKey = folder.courseKey,
                 kind = LearnwebFile.KIND_FOLDER_FILE, parentKey = folder.fileKey,
                 sectionIndex = folder.sectionIndex, sectionName = folder.sectionName,
                 position = index, name = file.name, subfolder = file.subfolder,
@@ -66,7 +66,7 @@ object LearnwebFileMerge {
             )
         }
 
-    fun folderKey(courseId: Long, cmId: Long): String = "c$courseId:folder:$cmId"
+    fun folderKey(courseKey: String, cmId: Long): String = "$courseKey:folder:$cmId"
 
     fun merge(
         existing: List<LearnwebFile>,
@@ -83,7 +83,7 @@ object LearnwebFileMerge {
             val old = inScope[item.key]
             upserts += if (old == null) {
                 LearnwebFile(
-                    fileKey = item.key, courseId = item.courseId, kind = item.kind, parentKey = item.parentKey,
+                    fileKey = item.key, courseKey = item.courseKey, kind = item.kind, parentKey = item.parentKey,
                     sectionIndex = item.sectionIndex, sectionName = item.sectionName, position = item.position,
                     name = item.name, subfolder = item.subfolder, typeKey = item.typeKey, url = item.url,
                     isNew = !firstListing, firstSeenAt = now

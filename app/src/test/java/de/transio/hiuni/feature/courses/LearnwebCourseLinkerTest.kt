@@ -111,4 +111,12 @@ class LearnwebCourseLinkerTest {
         val course = lsf("Softwaretechnik (1536)", "1536", semester = "")
         assertNull(LearnwebCourseLinker.link(course, null, learnweb))
     }
+
+    @Test
+    fun `parallele Übungsgruppen mit gleichem Titel gehören beide zur Vorlesung`() {
+        val gruppeA = lsf("Softwaretechnik - Übung (1537)", "1537")
+        val gruppeB = lsf("Softwaretechnik - Übung (1538)", "1538")
+        assertEquals(6L, LearnwebCourseLinker.link(gruppeA, null, learnweb)?.courseId)
+        assertEquals(6L, LearnwebCourseLinker.link(gruppeB, null, learnweb)?.courseId)
+    }
 }

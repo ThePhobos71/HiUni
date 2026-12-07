@@ -472,6 +472,60 @@ val MIGRATION_36_37 = object : Migration(36, 37) {
     }
 }
 
+val MIGRATION_37_38 = object : Migration(37, 38) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // Learnweb-Dateien: Kurs-Schlüssel mit Jahresinstanz (Kurs-IDs gelten nur je
+        // learnwebJJJJ), Zeitpunkt der Revisionsprüfung und Kursname/-adresse in der
+        // Liste. Version 37 war nie veröffentlicht, deshalb werden beide Tabellen neu
+        // angelegt statt umgebaut; übrig gebliebene Dateien unter filesDir/learnweb/
+        // räumt LearnwebFilesRepository.sweepOrphans() beim nächsten Start weg.
+        db.execSQL("DROP TABLE IF EXISTS learnweb_files")
+        db.execSQL("DROP TABLE IF EXISTS learnweb_file_listings")
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS learnweb_files (
+                fileKey TEXT NOT NULL PRIMARY KEY,
+                courseKey TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                parentKey TEXT,
+                sectionIndex INTEGER NOT NULL,
+                sectionName TEXT NOT NULL,
+                position INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                subfolder TEXT NOT NULL,
+                typeKey TEXT,
+                url TEXT NOT NULL,
+                isNew INTEGER NOT NULL,
+                removedRemotely INTEGER NOT NULL,
+                localPath TEXT,
+                localName TEXT,
+                mimeType TEXT,
+                sizeBytes INTEGER,
+                downloadedAt INTEGER,
+                downloadedRevision TEXT,
+                remoteRevision TEXT,
+                folderLoadedAt INTEGER,
+                firstSeenAt INTEGER NOT NULL,
+                revisionCheckedAt INTEGER
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_learnweb_files_courseKey ON learnweb_files(courseKey)")
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS learnweb_file_listings (
+                courseKey TEXT NOT NULL PRIMARY KEY,
+                courseId INTEGER NOT NULL,
+                courseName TEXT NOT NULL,
+                courseUrl TEXT NOT NULL,
+                listedAt INTEGER NOT NULL,
+                otherCount INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+}
+
 val MIGRATION_30_31 = object : Migration(30, 31) {
     override fun migrate(db: SupportSQLiteDatabase) {
         // Learnweb (Moodle) eingeschriebene Kurse aus dem Dashboard-Scrape.
@@ -643,5 +697,5 @@ val ALL_MIGRATIONS: Array<Migration> = arrayOf(
     MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30,
     MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33,
     MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36,
-    MIGRATION_36_37
+    MIGRATION_36_37, MIGRATION_37_38
 )

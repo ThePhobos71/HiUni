@@ -57,6 +57,7 @@ import de.transio.hiuni.feature.learnweb.LearnwebUiState
 import de.transio.hiuni.feature.learnweb.LearnwebViewModel
 import de.transio.hiuni.feature.learnweb.data.LearnwebAssignment
 import de.transio.hiuni.feature.learnweb.data.LearnwebCourse
+import de.transio.hiuni.feature.learnweb.files.LearnwebCourseKeys
 import de.transio.hiuni.feature.learnweb.files.LearnwebFileTypes
 import de.transio.hiuni.feature.learnweb.files.LearnwebOfflineSummary
 import java.time.Duration
@@ -70,7 +71,7 @@ import de.transio.hiuni.ui.responsive.FullWidthContent
 @Composable
 fun LearnwebScreen(
     onOpenSettings: () -> Unit = {},
-    onOpenFiles: (Long) -> Unit = {},
+    onOpenFiles: (String) -> Unit = {},
     viewModel: LearnwebViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -181,14 +182,14 @@ private fun LearnwebHeader(state: LearnwebUiState) {
 private fun LearnwebBody(
     state: LearnwebUiState,
     onOpenCourse: (LearnwebCourse) -> Unit,
-    onOpenFiles: (Long) -> Unit,
+    onOpenFiles: (String) -> Unit,
     onOpenAssignment: (LearnwebAssignment) -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val semantics = HiUniColors.semantics
 
-    if (state.courses.isEmpty()) {
+    if (state.courses.isEmpty() && state.formerCourses.isEmpty()) {
         when {
             // Room hat noch nicht geliefert (wenige ms): Fläche leer lassen.
             !state.isContentLoaded -> Box(modifier = Modifier.fillMaxSize())
@@ -236,10 +237,19 @@ private fun LearnwebBody(
         items(state.courses, key = { it.courseId }) { course ->
             CourseRow(
                 course = course,
-                offline = state.offlineByCourse[course.courseId],
-                onClick = { onOpenFiles(course.courseId) },
+                offline = state.offlineFor(course),
+                onClick = { onOpenFiles(LearnwebCourseKeys.of(course.url, course.courseId)) },
                 onOpenInBrowser = { onOpenCourse(course) }
             )
+        }
+        val former = state.formerCourses
+        if (former.isNotEmpty()) {
+            item(key = "former-header") {
+                SectionHeader(text = "Offline von früheren Kursen", count = former.size)
+            }
+            items(former, key = { "former-${it.courseKey}" }) { summary ->
+                FormerCourseRow(summary = summary, onClick = { onOpenFiles(summary.courseKey) })
+            }
         }
     }
 }
@@ -471,6 +481,40 @@ private fun CourseRow(
                     tint = semantics.onSurfaceMuted
                 )
             }
+        }
+    }
+}
+
+/**
+ * Kurs, der nicht mehr in der Learnweb-Liste steht (etwa nach dem Semesterwechsel),
+ * aber noch geladene Dateien hat. Tippen öffnet sie; Löschen geht dort.
+ */
+@Composable
+private fun FormerCourseRow(summary: LearnwebOfflineSummary, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val semantics = HiUniColors.semantics
+    Surface(
+        color = colors.surface,
+        shape = RoundedCornerShape(HiUniRadii.card),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClickLabel = "Offline-Dateien ansehen", role = Role.Button, onClick = onClick)
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Text(
+                text = summary.courseName ?: "Früherer Kurs",
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.onSurface,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(2.dp))
+            val files = if (summary.fileCount == 1) "1 Datei" else "${summary.fileCount} Dateien"
+            Text(
+                text = "$files offline · ${LearnwebFileTypes.formatSize(summary.bytes)} · Tippen zum Öffnen oder Löschen",
+                style = MaterialTheme.typography.bodySmall,
+                color = semantics.onSurfaceMuted,
+                fontWeight = FontWeight.Medium
+            )
         }
     }
 }

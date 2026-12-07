@@ -99,6 +99,9 @@ fun LearnwebFilesScreen(
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
+                is LearnwebFilesEvent.OpenInBrowser -> runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(event.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
                 is LearnwebFilesEvent.Open -> {
                     val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", event.file)
                     val intent = Intent(Intent.ACTION_VIEW)
@@ -118,7 +121,7 @@ fun LearnwebFilesScreen(
         }
     }
     val openInBrowser: () -> Unit = {
-        state.course?.url?.let { url ->
+        (state.course?.url ?: state.listing?.courseUrl)?.let { url ->
             runCatching {
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
@@ -132,7 +135,7 @@ fun LearnwebFilesScreen(
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
                 HiUniTopBar(
-                    title = state.course?.name?.let(::shortCourseName) ?: "Learnweb-Dateien",
+                    title = state.courseName?.let(::shortCourseName) ?: "Learnweb-Dateien",
                     subtitle = "Learnweb-Dateien",
                     onBack = onBack
                 )
@@ -148,13 +151,34 @@ fun LearnwebFilesScreen(
                     onFileClick = viewModel::onFileClick,
                     onToggleFolder = viewModel::toggleFolder,
                     onDeleteFile = viewModel::deleteFile,
-                    onDownloadAll = viewModel::downloadAll,
+                    onDownloadAll = viewModel::requestDownloadAll,
                     onDeleteAll = { confirmDeleteAll = true },
                     onOpenInBrowser = openInBrowser,
                     onRetry = { viewModel.refresh(force = true) }
                 )
             }
         }
+    }
+
+    state.confirmDownloadAll?.let { plan ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissDownloadAll,
+            title = { Text(if (plan.files > 0) "${plan.files} Dateien laden?" else "${plan.folders} Ordner lesen und laden?") },
+            text = {
+                Text(
+                    buildString {
+                        if (plan.files > 0) append("${plan.files} Dateien werden geladen")
+                        if (plan.folders > 0) {
+                            append(if (plan.files > 0) ", vorher werden " else "Es werden ")
+                            append("${plan.folders} Ordner gelesen und ihre Dateien ebenfalls geladen")
+                        }
+                        append(". Das kann dauern und belegt Speicher auf dem Gerät.")
+                    }
+                )
+            },
+            confirmButton = { TextButton(onClick = viewModel::confirmDownloadAll) { Text("Laden") } },
+            dismissButton = { TextButton(onClick = viewModel::dismissDownloadAll) { Text("Abbrechen") } }
+        )
     }
 
     if (confirmDeleteAll) {
@@ -329,8 +353,14 @@ private fun SummaryCard(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                val bulk = state.bulk
                 when {
-                    state.isDownloadingAll -> StatusPill(if (state.downloads.size == 1) "Lädt 1 Datei" else "Lädt ${state.downloads.size} Dateien", semantics.amber, semantics.amberSurface)
+                    bulk != null && bulk.readingFolders ->
+                        StatusPill("Liest Ordner ${bulk.done + 1} von ${bulk.total}", semantics.amber, semantics.amberSurface)
+                    bulk != null -> StatusPill("Lädt ${bulk.done} von ${bulk.total}", semantics.amber, semantics.amberSurface)
+                    state.downloads.isNotEmpty() ->
+                        StatusPill(if (state.downloads.size == 1) "Lädt 1 Datei" else "Lädt ${state.downloads.size} Dateien", semantics.amber, semantics.amberSurface)
+                    state.isFormerCourse -> StatusPill("Nicht mehr in deiner Kursliste", semantics.onSurfaceMuted, semantics.surfaceAlt)
                     state.missingCount > 0 || state.unopenedFolderCount > 0 -> ActionPill(
                         if (state.unopenedFolderCount > 0) "Alle laden" else "Alle laden (${state.missingCount})",
                         onDownloadAll
@@ -338,7 +368,8 @@ private fun SummaryCard(
                     else -> StatusPill("Alles offline", semantics.green, semantics.greenSurface)
                 }
                 ActionPill("Im Browser öffnen", onOpenInBrowser)
-                if (state.offlineCount > 0) ActionPill("Offline löschen", onDeleteAll)
+                // Während Downloads laufen, nicht löschbar (sonst schreibt ein Download weiter).
+                if (state.offlineCount > 0 && !state.isDownloading) ActionPill("Offline löschen", onDeleteAll)
             }
         }
     }
@@ -371,7 +402,11 @@ private fun FileRow(item: FileUi, indent: Boolean, onClick: () -> Unit, onDelete
             .padding(start = if (indent) 20.dp else 0.dp)
             .clip(RoundedCornerShape(HiUniRadii.tile))
             .clickable(
-                onClickLabel = if (file.isDownloaded) "Öffnen" else "Laden und öffnen",
+                onClickLabel = when {
+                    !item.openable -> "Im Browser öffnen"
+                    file.isDownloaded -> "Öffnen"
+                    else -> "Laden und öffnen"
+                },
                 role = Role.Button,
                 onClick = onClick
             )
@@ -404,6 +439,7 @@ private fun FileRow(item: FileUi, indent: Boolean, onClick: () -> Unit, onDelete
                     if (file.isChanged) add(Triple("geändert", semantics.amber, semantics.amberSurface))
                     if (file.isDownloaded && !file.isChanged) add(Triple("offline", semantics.green, semantics.greenSurface))
                     if (file.removedRemotely) add(Triple("nicht mehr im Learnweb", semantics.onSurfaceMuted, semantics.surfaceAlt))
+                    if (!item.openable) add(Triple("nur im Browser", semantics.onSurfaceMuted, semantics.surfaceAlt))
                 }
                 if (badges.isNotEmpty()) {
                     Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -431,6 +467,7 @@ private fun FileRow(item: FileUi, indent: Boolean, onClick: () -> Unit, onDelete
                         .semantics { role = Role.Button }
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 )
+                !item.openable -> Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Im Browser öffnen", tint = semantics.onSurfaceMuted)
                 else -> Icon(Icons.Outlined.FileDownload, contentDescription = "Laden", tint = semantics.onSurfaceMuted)
             }
         }

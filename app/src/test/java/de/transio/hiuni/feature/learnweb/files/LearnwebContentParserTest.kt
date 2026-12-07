@@ -1,6 +1,7 @@
 package de.transio.hiuni.feature.learnweb.files
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -139,9 +140,43 @@ class LearnwebContentParserTest {
     fun `Name mit Anführungszeichen bleibt vollständig`() {
         val html = """<div id="region-main"><ul><li class="section course-section"><h3 class="sectionname">S</h3><ul>
             <li class="activity resource modtype_resource"><div class="activity-item" data-activityname="Folien &quot;Beispiel&quot; Teil 2">
-            <a href="https://lw.example/mod/resource/view.php?id=8"><span class="instancename">Folien "Beispiel" Teil 2 <span class="accesshide"> Datei</span></span></a></div></li>
+            <a href="https://lw.example/learnweb2099/mod/resource/view.php?id=8"><span class="instancename">Folien "Beispiel" Teil 2 <span class="accesshide"> Datei</span></span></a></div></li>
             </ul></li></ul></div>"""
         val item = LearnwebContentParser.parseCoursePage(html, pageUrl).sections.single().items.single()
         assertEquals("Folien \"Beispiel\" Teil 2", item.name)
+    }
+
+    @Test
+    fun `nur Links der eigenen Learnweb-Instanz sind Dateien, fremde zählen als andere Inhalte`() {
+        val content = LearnwebContentParser.parseCoursePage(fixture("course_foreign_links.html"), "https://lw.example/learnweb2099/course/view.php?id=5")
+        val items = content.sections.single().items
+        assertEquals(listOf("Skript", "b.pdf"), items.map { it.name })
+        // Altes Skript (andere Instanz), Spiegel (http), fremder Ordner, a.pdf, werkzeug.apk
+        assertEquals(5, content.otherCount)
+    }
+
+    @Test
+    fun `eigene Instanz wird an Schema, Host und Pfad erkannt`() {
+        val base = LearnwebContentParser.instanceBase("https://lw.example/learnweb2099/course/view.php?id=5")
+        assertEquals("https://lw.example/learnweb2099", base)
+        assertTrue(LearnwebContentParser.isOwnUrl("https://LW.example/learnweb2099/pluginfile.php/1/a.pdf", base!!))
+        assertFalse(LearnwebContentParser.isOwnUrl("https://lw.example/learnweb2098/pluginfile.php/1/a.pdf", base))
+        assertFalse(LearnwebContentParser.isOwnUrl("https://lw.example/learnweb20999/pluginfile.php/1/a.pdf", base))
+        assertFalse(LearnwebContentParser.isOwnUrl("http://lw.example/learnweb2099/pluginfile.php/1/a.pdf", base))
+        assertFalse(LearnwebContentParser.isOwnUrl("https://lw.example.fremd.example/learnweb2099/x", base))
+        assertFalse(LearnwebContentParser.isOwnUrl("https://cas.example/cas/login?service=x", base))
+        assertNull(LearnwebContentParser.instanceBase("https://lw.example/irgendwas"))
+    }
+
+    @Test
+    fun `Zwischenseite mit fremdem Datei-Link liefert nichts`() {
+        val html = """<div id="region-main"><div class="resourceworkaround"><a href="https://fremd.example/learnweb2099/pluginfile.php/1/mod_resource/content/1/x.pdf">x</a></div></div>"""
+        assertNull(LearnwebContentParser.findFileLinkInResourcePage(html, "https://lw.example/learnweb2099/mod/resource/view.php?id=7&redirect=1"))
+    }
+
+    @Test
+    fun `angemeldete Seite erkennen`() {
+        assertTrue(LearnwebContentParser.looksAuthenticated("<a href=\"https://lw.example/login/logout.php?sesskey=x\">Abmelden</a>"))
+        assertFalse(LearnwebContentParser.looksAuthenticated("<form id=\"fm1\" action=\"/cas/login\">Benutzername</form>"))
     }
 }

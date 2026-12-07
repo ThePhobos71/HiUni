@@ -18,6 +18,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -68,6 +69,26 @@ class LearnwebViewModelTest {
 
         val job = launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
         assertTrue(vm.state.value.isContentLoaded)
+        job.cancel()
+    }
+
+    @Test
+    fun `Offline-Dateien von Kursen, die nicht mehr in der Liste stehen, bleiben sichtbar`() = runTest {
+        val current = de.transio.hiuni.feature.learnweb.data.LearnwebCourse(
+            courseId = 5, name = "Aktueller Kurs", url = "https://lw.example/learnweb2099/course/view.php?id=5", syncedAt = 0
+        )
+        every { repo.observeCourses() } returns flowOf(listOf(current))
+        every { files.observeOfflineSummaries() } returns flowOf(
+            listOf(
+                de.transio.hiuni.feature.learnweb.files.LearnwebOfflineSummary("learnweb2099-5", "Aktueller Kurs", 2, 10),
+                de.transio.hiuni.feature.learnweb.files.LearnwebOfflineSummary("learnweb2098-5", "Alter Kurs", 3, 30)
+            )
+        )
+        val vm = LearnwebViewModel(repo, cas, files)
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
+        val state = vm.state.value
+        assertEquals(2, state.offlineFor(current)?.fileCount)
+        assertEquals(listOf("learnweb2098-5"), state.formerCourses.map { it.courseKey })
         job.cancel()
     }
 }

@@ -99,6 +99,34 @@ Struktur: Linkmuster, Anzahl, Abschnittsnamen, Dateityp-Symbole):
   Kurs-Detail eine Karte "LEARNWEB": mit Zuordnung ein Einstieg "Learnweb-Dateien",
   ohne Zuordnung die ruhige Zeile "Kein Learnweb-Kurs zugeordnet".
 
+## Nachträge aus dem Review (2026-12-07)
+
+- **Nur die eigene Instanz:** Links und Weiterleitungen zählen nur, wenn Schema,
+  Host, Port und Pfad zur Learnweb-Instanz des Kurses passen (etwa
+  `https://www.uni-hildesheim.de/learnweb2026/`). Fremde Datei-Links zählen als
+  "andere Inhalte, nur im Browser". Der Download prüft die Adresse nach allen
+  Weiterleitungen, bevor ein Byte gelesen wird.
+- **Positivliste zum Öffnen:** Der MIME-Typ fürs Öffnen kommt aus einer Liste nach
+  Dateiendung (PDF, Office, OpenDocument, Bilder ohne SVG, Text und Quelltext, ZIP,
+  Audio, Video). Der Server-Typ darf nur innerhalb dieser Liste präzisieren. APK,
+  ausführbare Dateien, HTML und SVG werden nie an eine andere App gegeben: bekannte
+  Fälle werden gar nicht geladen, sondern im Browser angeboten; erst nach dem Laden
+  erkannte werden wieder gelöscht.
+- **HTML ist nie eine Datei:** Liefert Learnweb eine Seite statt der Datei, wird
+  sie bei jeder Dateiart verworfen. Eine Login-Seite (Moodle oder CAS) führt zu
+  einer erneuten Anmeldung und einem zweiten Versuch, danach "Anmeldung abgelaufen".
+- **Revisionsprüfung reihum** über `revisionCheckedAt`, damit bei mehr als 15
+  geladenen Dateien jede drankommt.
+- **Ordner neu lesen:** beim Aufklappen, wenn der Stand älter als 10 Minuten ist;
+  Ziehen nach unten liest aufgeklappte Ordner sofort neu; "Alle laden" liest alle
+  Ordner frisch und fragt ab 31 Dateien oder 11 Ordnern nach.
+- **Kurs-Schlüssel mit Instanz** (`learnweb2026-845`), weil Kurs-IDs nur je
+  Jahresinstanz gelten. Migration 37 auf 38 legt die Tabellen neu an (37 war
+  unveröffentlicht); Reste auf dem Gerät räumt `sweepOrphans()` beim Start weg.
+- **Frühere Kurse:** Dateien von Kursen, die aus der Learnweb-Liste verschwinden,
+  bleiben unter "Offline von früheren Kursen" erreichbar und löschbar, nie still
+  gelöscht.
+
 ## Meine Festlegungen (nicht von Kjell entschieden)
 
 - Die Dateiliste wird beim Öffnen des Kurses gelesen (eine Seite plus Ordner),
@@ -114,8 +142,13 @@ Struktur: Linkmuster, Anzahl, Abschnittsnamen, Dateityp-Symbole):
 
 ## Datenschutz und Urheberrecht
 
-Kursmaterial liegt nur im app-internen Speicher (Backup der App ist aus). Logs
-nennen nur Anzahlen, keine Datei- oder Kursnamen. Test-Fixtures sind selbst
+Kursmaterial liegt nur im app-internen Speicher. `allowBackup=false` allein reicht
+dafür nicht: ab Android 12 gilt es nicht für die Übertragung von Gerät zu Gerät.
+Deshalb schließt `res/xml/data_extraction_rules.xml` den Ordner `learnweb/` für
+Cloud-Backup und Geräteübertragung ausdrücklich aus (Korrektur nach dem Review;
+die erste Fassung behauptete, das Backup-Verbot genüge). Beim Abmelden werden alle
+Learnweb-Dateien samt Tabellenzeilen gelöscht, damit Material eines Kontos nicht
+beim nächsten liegt. Logs nennen nur Anzahlen, keine Datei- oder Kursnamen. Test-Fixtures sind selbst
 gebaute HTML-Stücke ohne echte Namen, IDs oder Sitzungswerte.
 
 ## Tests
