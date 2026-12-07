@@ -1,6 +1,7 @@
 package de.transio.hiuni.feature.mensa
 
 import de.transio.hiuni.core.common.LoadStatus
+import de.transio.hiuni.feature.settings.data.HildesheimLocations
 import de.transio.hiuni.feature.mensa.data.Announcement
 import de.transio.hiuni.feature.mensa.data.MealEntity
 import de.transio.hiuni.feature.mensa.data.OpeningHourBlock
@@ -83,8 +84,38 @@ data class MensaUiState(
     /** Gemerkte Stichwörter des Lieblingsgericht-Alarms (Stern im Gerichtsdetail). */
     val favoriteKeywords: List<String> = emptyList(),
     /** Das zuletzt eingegebene Stichwort wurde abgelehnt (zu kurz, doppelt, Liste voll). */
-    val favoriteKeywordRejected: Boolean = false
+    val favoriteKeywordRejected: Boolean = false,
+    /** Pill "Alle Standorte": statt der eigenen Mensa der Vergleich aller Standorte. */
+    val compareAll: Boolean = false,
+    /** Pill "Unter 3 €": nur Gerichte unter [MensaComparison.PRICE_CAP_CENTS] in der eigenen Preisgruppe. */
+    val priceCapActive: Boolean = false,
+    /** Gerichte aller Standorte für den gewählten Tag, ungefiltert. Quelle für [comparison]. */
+    val allLocationMeals: List<MealEntity> = emptyList()
 ) {
+    /** Abschnitte des Mensen-Vergleichs, leer solange [compareAll] aus ist. */
+    val comparison: List<LocationMeals>
+        get() = if (!compareAll) {
+            emptyList()
+        } else {
+            MensaComparison.build(
+                meals = allLocationMeals,
+                locations = HildesheimLocations,
+                selectedLocationId = mensaLocationId,
+                mealtime = selectedMealtime,
+                dietFilter = activeDietFilter,
+                priceCapActive = priceCapActive,
+                priceGroup = priceGroup
+            )
+        }
+
+    /** Gerichte, aus denen die angebotenen Filter-Pills berechnet werden. */
+    private val filterBasis: List<MealEntity>
+        get() = if (compareAll) {
+            allLocationMeals.filter { matchesMealtime(it, selectedMealtime) }
+        } else {
+            mealsByCategory.values.flatten()
+        }
+
     val isRefreshing: Boolean get() = load.isRefreshing
     val isLoading: Boolean get() = load.isLoading
     val errorMessage: String? get() = load.error
@@ -95,7 +126,8 @@ data class MensaUiState(
      * — bei vorhandenen Stale-Daten — nur als Snackbar.
      */
     val hasContent: Boolean
-        get() = mealsByCategory.isNotEmpty() || announcements.isNotEmpty()
+        get() = mealsByCategory.isNotEmpty() || announcements.isNotEmpty() ||
+            (compareAll && comparison.any { it.total > 0 })
 
     /** Skeleton nur beim Erst-Load ohne jeden Cache (`isLoading` ist bei Cache schon `false`). */
     val showSkeleton: Boolean
@@ -108,6 +140,7 @@ data class MensaUiState(
     val visibleMeals: List<MealEntity>
         get() {
             val all = mealsByCategory.values.flatten()
+                .filter { !priceCapActive || MensaComparison.underCap(it, priceGroup) }
             val filter = activeDietFilter ?: return all
             return all.filter { filter.matches(it) }
         }
@@ -118,7 +151,7 @@ data class MensaUiState(
      */
     val availableDietFilters: List<DietFilter>
         get() {
-            val all = mealsByCategory.values.flatten()
+            val all = filterBasis
             return DietFilter.entries.filter { f -> all.any { f.matches(it) } }
         }
 }

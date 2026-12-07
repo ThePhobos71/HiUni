@@ -118,4 +118,50 @@ class MensaRepositoryImplTest {
 
         assertTrue(newRepository().refresh(force = true) is AppResult.Success)
     }
+
+    @Test
+    fun `Refresh laedt alle Standorte, den gewaehlten zuerst`() = runTest(dispatcher) {
+        val order = mutableListOf<Int>()
+        coEvery { api.fetchMenu(any(), any(), any()) } answers {
+            order += firstArg<Int>()
+            MensaApiService.FetchResult(emptyList(), emptyList())
+        }
+
+        newRepository().refresh(force = true)
+
+        assertEquals(listOf(150, 152, 153, 160), order)
+    }
+
+    @Test
+    fun `Fehler eines anderen Standorts laesst den Refresh erfolgreich`() = runTest(dispatcher) {
+        coEvery { api.fetchMenu(160, any(), any()) } throws IOException("HTTP 503")
+
+        assertTrue(newRepository().refresh(force = true) is AppResult.Success)
+        coVerify(exactly = 0) { dao.replaceWindow(160, any(), any(), any()) }
+        coVerify(exactly = 1) { dao.replaceWindow(153, any(), any(), any()) }
+    }
+
+    @Test
+    fun `Fehler des gewaehlten Standorts laedt die anderen nicht`() = runTest(dispatcher) {
+        coEvery { api.fetchMenu(150, any(), any()) } throws IOException("offline")
+
+        assertTrue(newRepository().refresh(force = true) is AppResult.Failure)
+        coVerify(exactly = 0) { api.fetchMenu(152, any(), any()) }
+    }
+
+    @Test
+    fun `gedrosselter Refresh laedt fehlende Standorte einmal nach`() = runTest(dispatcher) {
+        every { settings.lastMensaRefreshEpoch } returns flowOf(System.currentTimeMillis())
+        coEvery { dao.countFrom(any(), any()) } returns 5
+        coEvery { dao.countFrom(160, any()) } returns 0
+        val repo = newRepository()
+
+        repo.refresh(force = false)
+        repo.refresh(force = false)
+
+        coVerify(exactly = 1) { api.fetchMenu(160, any(), any()) }
+        coVerify(exactly = 0) { api.fetchMenu(150, any(), any()) }
+        coVerify(exactly = 0) { api.fetchMenu(152, any(), any()) }
+        coVerify(exactly = 0) { favoriteWatcher.check(any()) }
+    }
 }

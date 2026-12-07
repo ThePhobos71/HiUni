@@ -25,6 +25,14 @@ interface MealDao {
     )
     fun observeRange(from: LocalDate, to: LocalDate, locationId: Int): Flow<List<MealEntity>>
 
+    /** Alle Standorte eines Tages, für den Mensen-Vergleich. */
+    @Query("SELECT * FROM meals WHERE date = :date ORDER BY locationId ASC, category ASC, name ASC")
+    fun observeForDateAllLocations(date: LocalDate): Flow<List<MealEntity>>
+
+    /** Wie viele Gerichte liegen für den Standort ab [from] im Cache? 0 = noch nie geladen oder kein Plan. */
+    @Query("SELECT COUNT(*) FROM meals WHERE locationId = :locationId AND date >= :from")
+    suspend fun countFrom(locationId: Int, from: LocalDate): Int
+
     @Query("SELECT DISTINCT date FROM meals WHERE locationId = :locationId AND date >= :from ORDER BY date ASC")
     fun observeAvailableDates(locationId: Int, from: LocalDate): Flow<List<LocalDate>>
 

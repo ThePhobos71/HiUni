@@ -85,6 +85,90 @@ class MensaViewModelTest {
         tags = ""
     )
 
+    private fun dayMeal(name: String, loc: Int, student: Int, tags: String = "") = MealEntity(
+        sourceId = "$name-$loc",
+        locationId = loc,
+        date = LocalDate.now(),
+        category = "Essen 1",
+        name = name,
+        description = null,
+        priceStudentCents = student,
+        priceEmployeeCents = null,
+        priceGuestCents = null,
+        tags = tags
+    )
+
+    @Test
+    fun `Alle Standorte zeigt Abschnitte je Standort, eigene Mensa zuerst`() = runTest {
+        every { mensaRepo.observeAllLocationsForDate(any()) } returns flowOf(
+            listOf(dayMeal("Currywurst", 150, 320), dayMeal("Pasta", 160, 280), dayMeal("Suppe", 152, 190))
+        )
+        val vm = newVm()
+        vm.selectMealtime(Mealtime.MITTAG)
+
+        vm.toggleCompareAll()
+
+        vm.state.test {
+            val state = awaitItem()
+            assertTrue(state.compareAll)
+            assertEquals(listOf(150, 152, 153, 160), state.comparison.map { it.location.id })
+            assertEquals(listOf("Currywurst"), state.comparison[0].meals.map { it.name })
+            assertEquals(listOf("Pasta"), state.comparison[3].meals.map { it.name })
+            assertTrue(state.hasContent)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `ohne Alle Standorte bleibt der Vergleich aus`() = runTest {
+        every { mensaRepo.observeAllLocationsForDate(any()) } returns flowOf(listOf(dayMeal("Pasta", 160, 280)))
+
+        newVm().state.test {
+            val state = awaitItem()
+            assertFalse(state.compareAll)
+            assertFalse(state.hasContent)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `Unter 3 Euro filtert Vergleich und eigene Liste`() = runTest {
+        val own = listOf(dayMeal("Currywurst", 150, 320), dayMeal("Gemüsepfanne", 150, 240))
+        every { mensaRepo.observeForDate(any()) } returns flowOf(own)
+        every { mensaRepo.observeAllLocationsForDate(any()) } returns flowOf(own + dayMeal("Pasta", 160, 280))
+        val vm = newVm()
+        vm.selectMealtime(Mealtime.MITTAG)
+        vm.toggleCompareAll()
+
+        vm.togglePriceCap()
+
+        vm.state.test {
+            val state = awaitItem()
+            assertTrue(state.priceCapActive)
+            assertEquals(listOf("Gemüsepfanne"), state.visibleMeals.map { it.name })
+            assertEquals(listOf("Gemüsepfanne"), state.comparison[0].meals.map { it.name })
+            assertEquals(2, state.comparison[0].total)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `im Vergleich kommen die Filter aus allen Standorten`() = runTest {
+        every { mensaRepo.observeForDate(any()) } returns flowOf(listOf(dayMeal("Currywurst", 150, 320)))
+        every { mensaRepo.observeAllLocationsForDate(any()) } returns flowOf(
+            listOf(dayMeal("Currywurst", 150, 320), dayMeal("Bowl", 160, 350, tags = "vegan"))
+        )
+        val vm = newVm()
+        vm.selectMealtime(Mealtime.MITTAG)
+
+        vm.toggleCompareAll()
+
+        vm.state.test {
+            assertTrue(DietFilter.VEGAN in awaitItem().availableDietFilters)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     @Test
     fun `addFavoriteKeyword speichert und prueft still`() = runTest {
         val vm = newVm()
@@ -148,6 +232,7 @@ class MensaViewModelTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         every { mensaRepo.observeForDate(any()) } returns flowOf(emptyList())
         every { mensaRepo.observeAvailableDates(any()) } returns flowOf(emptyList())
+        every { mensaRepo.observeAllLocationsForDate(any()) } returns flowOf(emptyList())
         every { mensaRepo.observeAnnouncements(any()) } returns flowOf(emptyList())
         every { mensaRepo.observeSearchWindow(any()) } returns flowOf(emptyList())
         every { mensaRepo.observeOpeningHours() } returns flowOf(emptyList())

@@ -47,12 +47,102 @@ import androidx.compose.ui.unit.dp
 import de.transio.hiuni.core.common.isWeekend
 import de.transio.hiuni.core.design.HiUniColors
 import de.transio.hiuni.core.design.HiUniRadii
+import de.transio.hiuni.feature.mensa.LocationMeals
 import de.transio.hiuni.feature.mensa.data.Announcement
 import de.transio.hiuni.feature.mensa.data.MealEntity
 import de.transio.hiuni.feature.mensa.data.PriceGroup
 import de.transio.hiuni.feature.mensa.data.priceLabelFor
 import java.time.LocalDate
 import java.util.Locale
+
+/**
+ * Mensen-Vergleich: je Standort eine Überschrift mit Zähler, darunter die
+ * Gericht-Karten. Standorte ohne Treffer bleiben mit einem Hinweis sichtbar,
+ * damit klar ist, dass dort nichts Passendes ist (und nicht etwa Daten fehlen).
+ */
+@Composable
+internal fun ComparisonList(
+    sections: List<LocationMeals>,
+    ownLocationId: Int?,
+    priceGroup: PriceGroup,
+    onMealClick: (MealEntity) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        sections.forEach { section ->
+            item(key = "location-${section.location.id}") {
+                LocationSectionHeader(section = section, isOwn = section.location.id == ownLocationId)
+            }
+            if (section.meals.isEmpty()) {
+                item(key = "location-empty-${section.location.id}") {
+                    Text(
+                        text = if (section.total == 0) {
+                            "Für diesen Tag liegt hier kein Speiseplan vor."
+                        } else {
+                            "Kein passendes Gericht für deine Filter."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = HiUniColors.semantics.onSurfaceMuted
+                    )
+                }
+            }
+            items(
+                section.meals,
+                key = { "cmp-" + it.sourceId + "-" + it.locationId + "-" + it.category }
+            ) { meal ->
+                MealCard(meal = meal, priceGroup = priceGroup, onClick = { onMealClick(meal) })
+            }
+        }
+        item { Spacer(Modifier.height(80.dp)) }
+    }
+}
+
+@Composable
+private fun LocationSectionHeader(section: LocationMeals, isOwn: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val semantics = HiUniColors.semantics
+    val shown = section.meals.size
+    val count = when {
+        section.total == 0 -> "Kein Angebot"
+        shown == section.total -> if (shown == 1) "1 Gericht" else "$shown Gerichte"
+        else -> "$shown von ${section.total}"
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+    ) {
+        Text(
+            text = section.location.name,
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.onSurface,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        if (isOwn) {
+            Surface(color = colors.primaryContainer, shape = RoundedCornerShape(8.dp)) {
+                Text(
+                    text = "Deine Mensa",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.primary,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Text(
+            text = count,
+            style = MaterialTheme.typography.labelMedium,
+            color = semantics.onSurfaceMuted
+        )
+    }
+}
 
 @Composable
 internal fun MealList(

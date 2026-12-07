@@ -44,6 +44,9 @@ class MensaViewModel @Inject constructor(
     private val favoriteWatcher: FavoriteMealWatcher
 ) : ViewModel() {
 
+    private val _compareAll = MutableStateFlow(false)
+    private val _priceCapActive = MutableStateFlow(false)
+
     private val _favoriteKeywordRejected = MutableStateFlow(false)
     private val favoritesFlow = combine(
         favoriteStore.observeKeywords(),
@@ -182,11 +185,33 @@ class MensaViewModel @Inject constructor(
         )
     }
 
-    val state: StateFlow<MensaUiState> = combine(baseState, priceGroupFlow, favoritesFlow) { base, group, favorites ->
+    // Mensen-Vergleich: die Gerichte aller Standorte werden nur beobachtet, solange
+    // "Alle Standorte" an ist.
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val allLocationMealsFlow = combine(_compareAll, _selectedDate) { on, date -> on to date }
+        .flatMapLatest { (on, date) ->
+            if (on) repository.observeAllLocationsForDate(date) else flowOf(emptyList())
+        }
+
+    private val compareFlow = combine(
+        _compareAll,
+        _priceCapActive,
+        allLocationMealsFlow
+    ) { compareAll, priceCap, meals -> Triple(compareAll, priceCap, meals) }
+
+    val state: StateFlow<MensaUiState> = combine(
+        baseState,
+        priceGroupFlow,
+        favoritesFlow,
+        compareFlow
+    ) { base, group, favorites, compare ->
         base.copy(
             priceGroup = group,
             favoriteKeywords = favorites.first,
-            favoriteKeywordRejected = favorites.second
+            favoriteKeywordRejected = favorites.second,
+            compareAll = compare.first,
+            priceCapActive = compare.second,
+            allLocationMeals = compare.third
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(60_000), MensaUiState())
 
@@ -209,6 +234,18 @@ class MensaViewModel @Inject constructor(
     fun selectMealtime(mealtime: Mealtime) {
         _selectedMealtime.update { mealtime }
         _activeDietFilter.update { null }
+    }
+
+    /** Pill "Alle Standorte": Vergleich aller Mensen ein/aus. */
+    fun toggleCompareAll() {
+        _compareAll.update { !it }
+        // Ein Filter, den es nur an einem anderen Standort gab, soll nicht unsichtbar aktiv bleiben.
+        _activeDietFilter.update { null }
+    }
+
+    /** Pill "Unter 3 €". */
+    fun togglePriceCap() {
+        _priceCapActive.update { !it }
     }
 
     fun openMealDetail(meal: MealEntity) {
@@ -301,22 +338,11 @@ class MensaViewModel @Inject constructor(
         _isRefreshing.value = false
     }
 
-    private fun matchesMealtime(meal: MealEntity, mealtime: Mealtime): Boolean {
-        val isEvening = meal.category.startsWith("Abend", ignoreCase = true)
-        return when (mealtime) {
-            Mealtime.MITTAG -> !isEvening && !meal.category.startsWith("Frühstück", ignoreCase = true)
-            Mealtime.ABEND -> isEvening
-        }
-    }
-
     private fun matchesMealtimeAnnouncement(a: Announcement, mealtime: Mealtime): Boolean =
         when (mealtime) {
             Mealtime.MITTAG -> a.time == AnnouncementTime.NOON || a.time == AnnouncementTime.MORNING
             Mealtime.ABEND -> a.time == AnnouncementTime.EVENING
         }
-
-    private fun stripMealtimePrefix(category: String): String =
-        category.removePrefix("Abend · ").removePrefix("Frühstück · ").ifBlank { "Hauptgericht" }
 
     private fun categoryOrder(): Comparator<String> = Comparator { a, b ->
         val priority = listOf("Hauptgericht", "Essen", "Vegetarisch", "Beilage", "Suppe", "Salat", "Dessert", "Sonstiges")

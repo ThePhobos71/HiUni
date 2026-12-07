@@ -118,7 +118,9 @@ fun MensaScreen(
                     onSelectMealtime = viewModel::selectMealtime,
                     onSelectDietFilter = viewModel::toggleDietFilter,
                     onSelectDate = viewModel::selectDate,
-                    onOpenSearch = viewModel::openSearch
+                    onOpenSearch = viewModel::openSearch,
+                    onToggleCompareAll = viewModel::toggleCompareAll,
+                    onTogglePriceCap = viewModel::togglePriceCap
                 )
                 StalenessRow(
                     lastRefreshEpoch = state.lastRefreshEpoch,
@@ -160,6 +162,14 @@ fun MensaScreen(
                             Box(modifier = Modifier.fillMaxSize())
                         }
                         // 4. Normalfall (inkl. „leer aber geladen" via MealList-EmptyState).
+                        state.compareAll -> {
+                            ComparisonList(
+                                sections = state.comparison,
+                                ownLocationId = state.mensaLocationId,
+                                priceGroup = state.priceGroup,
+                                onMealClick = viewModel::openMealDetail
+                            )
+                        }
                         else -> {
                             MealList(
                                 announcements = state.announcements,

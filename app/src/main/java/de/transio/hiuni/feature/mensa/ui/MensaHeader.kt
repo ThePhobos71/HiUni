@@ -59,7 +59,9 @@ internal fun MensaHeader(
     onSelectMealtime: (Mealtime) -> Unit,
     onSelectDietFilter: (DietFilter?) -> Unit,
     onSelectDate: (LocalDate) -> Unit,
-    onOpenSearch: () -> Unit
+    onOpenSearch: () -> Unit,
+    onToggleCompareAll: () -> Unit,
+    onTogglePriceCap: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val semantics = HiUniColors.semantics
@@ -92,14 +94,18 @@ internal fun MensaHeader(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OpenBadge(
-                    status = MensaHours.statusFor(
-                        date = state.selectedDate,
-                        mealtime = state.selectedMealtime,
-                        locationId = state.mensaLocationId,
-                        blocks = state.openingHours
+                // Im Vergleich aller Standorte gälte das Badge nur für die eigene Mensa
+                // und wäre für die anderen irreführend.
+                if (!state.compareAll) {
+                    OpenBadge(
+                        status = MensaHours.statusFor(
+                            date = state.selectedDate,
+                            mealtime = state.selectedMealtime,
+                            locationId = state.mensaLocationId,
+                            blocks = state.openingHours
+                        )
                     )
-                )
+                }
                 // Such-Icon — öffnet eine inline Search-Bar, die Header + Content ersetzt.
                 Box(
                     modifier = Modifier
@@ -129,6 +135,13 @@ internal fun MensaHeader(
         MealtimeToggle(active = state.selectedMealtime, onSelect = onSelectMealtime)
         Spacer(Modifier.height(14.dp))
         WeekStrip(selected = state.selectedDate, onSelect = onSelectDate)
+        Spacer(Modifier.height(14.dp))
+        // Mensen-Vergleich und Preisgrenze: eigene Zeile, damit sie auch an Tagen
+        // ohne Ernährungs-Filter erreichbar bleiben.
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            DietPill(label = "Alle Standorte", selected = state.compareAll, onClick = onToggleCompareAll)
+            DietPill(label = "Unter 3 €", selected = state.priceCapActive, onClick = onTogglePriceCap)
+        }
         if (state.availableDietFilters.isNotEmpty()) {
             Spacer(Modifier.height(14.dp))
             DietFilterPills(

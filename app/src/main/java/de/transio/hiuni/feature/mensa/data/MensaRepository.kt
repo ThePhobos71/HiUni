@@ -7,6 +7,7 @@ import dagger.hilt.components.SingletonComponent
 import de.transio.hiuni.core.common.AppResult
 import de.transio.hiuni.core.common.runCatchingApp
 import de.transio.hiuni.core.datastore.SettingsDataStore
+import de.transio.hiuni.feature.settings.data.HildesheimLocations
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -21,6 +22,8 @@ import javax.inject.Singleton
 
 interface MensaRepository {
     fun observeForDate(date: LocalDate): Flow<List<MealEntity>>
+    /** Gerichte aller bekannten Standorte für einen Tag (Mensen-Vergleich). */
+    fun observeAllLocationsForDate(date: LocalDate): Flow<List<MealEntity>>
     fun observeAvailableDates(from: LocalDate): Flow<List<LocalDate>>
     fun observeAnnouncements(date: LocalDate): Flow<List<Announcement>>
     /**
@@ -53,6 +56,16 @@ class MensaRepositoryImpl @Inject constructor(
     private companion object {
         const val THROTTLE_MS = 6L * 60 * 60 * 1000 // 6 Stunden
     }
+
+    /**
+     * Standorte, für die in diesem App-Lauf schon ein Nachladen versucht wurde.
+     * Verhindert, dass ein Standort ohne Plan (Ferien) bei jedem gedrosselten
+     * Refresh erneut angefragt wird.
+     */
+    private val backfillAttempted = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+
+    override fun observeAllLocationsForDate(date: LocalDate): Flow<List<MealEntity>> =
+        dao.observeForDateAllLocations(date)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeForDate(date: LocalDate): Flow<List<MealEntity>> =
@@ -89,16 +102,19 @@ class MensaRepositoryImpl @Inject constructor(
         }
 
     override suspend fun refresh(daysAhead: Int, force: Boolean): AppResult<Unit> = runCatchingApp {
+        val locationId = settings.mensaLocationId.first()
+        val from = LocalDate.now()
+        val to = from.plusDays(daysAhead.toLong())
         if (!force) {
             val lastRefresh = settings.lastMensaRefreshEpoch.first()
             val age = System.currentTimeMillis() - lastRefresh
             if (lastRefresh > 0 && age < THROTTLE_MS) {
+                // Gedrosselt, aber Standorte ganz ohne Plan (frisch nach dem Update,
+                // neuer Standort) einmal je App-Lauf nachholen.
+                refreshOtherLocations(locationId, from, to, onlyMissing = true)
                 return@runCatchingApp
             }
         }
-        val locationId = settings.mensaLocationId.first()
-        val from = LocalDate.now()
-        val to = from.plusDays(daysAhead.toLong())
         val result = api.fetchMenu(locationId, from, to)
         dao.replaceWindow(locationId, from, to, result.meals)
         dao.pruneOlderThan(locationId, from)
@@ -106,6 +122,36 @@ class MensaRepositoryImpl @Inject constructor(
         extras.saveOpeningHours(locationId, result.openingHours)
         settings.setLastMensaRefreshEpoch(System.currentTimeMillis())
         checkFavorites()
+        refreshOtherLocations(locationId, from, to, onlyMissing = false)
+    }
+
+    /**
+     * Lädt die Speisepläne der übrigen Standorte für den Mensen-Vergleich. Scheitert
+     * einer, fehlt nur er: der Refresh der eigenen Mensa ist davon unabhängig.
+     * Hinweise und Öffnungszeiten bleiben der gewählten Mensa vorbehalten.
+     */
+    private suspend fun refreshOtherLocations(
+        selectedId: Int,
+        from: LocalDate,
+        to: LocalDate,
+        onlyMissing: Boolean
+    ) {
+        for (location in HildesheimLocations) {
+            if (location.id == selectedId) continue
+            try {
+                if (onlyMissing) {
+                    if (dao.countFrom(location.id, from) > 0) continue
+                    if (!backfillAttempted.add(location.id)) continue
+                }
+                val result = api.fetchMenu(location.id, from, to)
+                dao.replaceWindow(location.id, from, to, result.meals)
+                dao.pruneOlderThan(location.id, from)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "Mensa-Standort ${location.id} nicht geladen")
+            }
+        }
     }
 
     /**

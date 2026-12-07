@@ -182,4 +182,34 @@ class MealDaoTest {
         // d1 zuerst; innerhalb d1 category ASC (Hauptgericht < Suppe).
         assertEquals(listOf("Alpha", "Bravo", "Charlie"), ordered)
     }
+
+    @Test
+    fun `observeForDateAllLocations liefert alle Standorte eines Tages`() = runTest {
+        val day = LocalDate.of(2026, 12, 7)
+        dao.upsertAll(
+            listOf(
+                meal("a", day, locationId = 150),
+                meal("b", day, locationId = 160),
+                meal("c", day.plusDays(1), locationId = 160)
+            )
+        )
+
+        val result = dao.observeForDateAllLocations(day).first()
+
+        assertEquals(listOf(150, 160), result.map { it.locationId })
+    }
+
+    @Test
+    fun `countFrom zaehlt nur den Standort ab dem Datum`() = runTest {
+        val day = LocalDate.of(2026, 12, 7)
+        dao.upsertAll(
+            listOf(
+                meal("alt", day.minusDays(1), locationId = 160),
+                meal("neu", day, locationId = 160),
+                meal("fremd", day, locationId = 150)
+            )
+        )
+
+        assertEquals(1, dao.countFrom(160, day))
+    }
 }

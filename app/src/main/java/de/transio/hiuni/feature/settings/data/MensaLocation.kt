@@ -26,6 +26,11 @@ val HildesheimLocations: List<MensaLocation> = listOf(
         id = 153,
         name = "Bistro Bühler",
         description = "Lübecker Straße 3 · Campus Bühler"
+    ),
+    MensaLocation(
+        id = 160,
+        name = "Mensa HAWK Hohnsen",
+        description = "Hohnsen 2 · HAWK"
     )
 )
 
