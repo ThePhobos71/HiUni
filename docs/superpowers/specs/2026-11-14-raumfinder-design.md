@@ -23,7 +23,7 @@ frei sind, jeweils mit "frei bis". Eine aktive Suche, kein Alarm.
 ## Nicht-Ziele
 
 - Kein Hintergrund-Abruf, keine Alarme, keine Mitteilungen.
-- Keine anderen Tage als heute.
+- Keine anderen Tage als heute. (Erweitert am 2026-12-07, siehe "Kommende Tage".)
 - Keine Labore, Bühnen, Werkstätten, Bistros, gesperrten Räume, keine "Online-Lehre".
 - Keine Aussage darüber, ob ein Raum aufgeschlossen ist.
 
@@ -119,3 +119,74 @@ Alles ohne Login erreichbar.
 - Semesterwechsel (Ende März, Ende September): Ob LSF in der Übergangswoche schon das
   neue Semester zeigt, ist nicht geprüft.
 - Ob es Ausfälle gibt, die LSF nur im HTML und nicht als EXDATE führt, ist nicht geprüft.
+
+## Kommende Tage (Erweiterung, 2026-12-07)
+
+### Absicht
+
+Kjell: "Freie Räume evtl. auch schon am nächsten Tag suchen?" Wer morgen am
+Samelson lernen will, soll schon heute Abend sehen, welcher Raum um 10 Uhr frei ist,
+und das bis eine Woche voraus.
+
+### Prüfung am echten LSF (2026-12-07, wenige Abrufe ohne Login)
+
+- Wochenpläne KW 50 und KW 51 von `HC.E.0.Hörsaal 3` (rgid 6) und `SC.A.0.09`
+  (rgid 2): Der iCal-Link der Woche führt Termine aller Wochentage, Serien wie
+  Einzeltermine (zum Beispiel ein Einzeltermin am Donnerstag 10.12. in KW 50). KW 51
+  enthält einen Einzeltermin, der in KW 50 fehlt: die nächste Woche braucht also einen
+  eigenen Abruf.
+- Wochenende: Das Raster zeigt Samstag und Sonntag nur, wenn dort etwas liegt. Bei
+  `KC.52.1.23` (rgid 194) enthält KW 3/2027 einen Einzeltermin am Samstag 23.1. und
+  KW 43/2026 eine tägliche Serie über Samstag und Sonntag; beide stehen im iCal-Link
+  der jeweiligen Woche. Der Export von KW 3/2027 liegt als Fixture
+  `kc_52_1_23_kw3_2027.ics` bei den Tests.
+- Ausfälle: Serien mit `EXDATE` an einem Tag der Woche bleiben auswertbar; in KW 52
+  (Ausfälle am 24.12.) führt der Plan von `SC.A.0.09` die ausgefallenen Termine gar
+  nicht erst auf. Beides ergibt richtig "frei".
+
+### Entwurf
+
+- **Ein Abruf je Raum und Woche:** `FreeRoomsRepository.load(campus, date)` holt wie
+  bisher Raumliste, Wochenplan der ISO-Woche von `date` und dessen iCal und wertet
+  ihn mit `RoomIcsParser.busySpansByDay` für Montag bis Sonntag aus (derselbe
+  `busySpansOn` je Tag wie vorher für heute, der Export wird nur einmal gelesen).
+- **Stand:** `WeekSnapshot` (Montag der Woche, Ladetag, Abrufzeit, je Raum belegte
+  Spannen je Tag, fehlende Räume). `roomsOn(date)` liefert außerhalb der Woche `null`,
+  nie "frei". Je Campus liegen die am selben Tag geladenen Wochen zusammen als
+  `CampusWeeks` unter dem bisherigen Schlüssel `rooms_snapshot_<CAMPUS>`.
+- **ViewModel:** `chosenDay` (`null` = heute), `dayOptions` heute bis heute plus 6.
+  Ein Tag derselben Woche rechnet nur neu; liegt er in einer anderen Woche, kommt
+  deren Stand aus dem Speicher oder wird einmal geladen (mit dem bekannten
+  Fortschritt). "Neu laden" und "Nachladen" gelten der Woche des gewählten Tages.
+- **Screen:** dritte Pill-Reihe zwischen Campus und Uhrzeit, gleicher handgestylter
+  Stil. Untertitel nennt den gewählten Tag, Abschnitt "Morgen um 10:00 frei".
+
+### Festlegungen (vom Auftrag vorgegeben, Kjell hat nur den Satz oben gesagt)
+
+- Wählbar sind heute bis heute plus 6, Wochenenden inklusive. Beschriftung "Heute",
+  "Morgen", danach Wochentag kurz mit Datum ("Mi 9.12.").
+- Heute bleibt alles wie bisher. An einem anderen Tag gibt es kein "Jetzt", wählbar
+  sind die vollen Stunden von 8 bis 20 Uhr, voreingestellt die nächste volle Stunde
+  nach der aktuellen Uhrzeit, sofern sie zwischen 8 und 20 Uhr liegt, sonst 8 Uhr.
+- Eigene Ergänzung beim Bau: Eine vom Nutzer gewählte Uhrzeit bleibt beim
+  Tageswechsel stehen, wo sie wählbar ist (16 Uhr heute bleibt 16 Uhr morgen). Wer
+  nichts gewählt hat, bekommt heute "Jetzt" und an anderen Tagen die Voreinstellung.
+- Texte: "frei, an diesem Tag nichts mehr" und "an diesem Tag durchgehend belegt"
+  statt "heute".
+- Gültigkeit unverändert bis Tagesende des Abrufs, auch für die nächste Woche. Nach
+  Mitternacht erscheint der Hinweis "Neuer Tag"; ein gewählter Tag, der dann heute
+  oder vorbei ist, wird zu "Heute".
+- Tag und Uhrzeit werden nicht gespeichert, der Screen startet mit Heute und Jetzt.
+- Alte Stände im Tagesformat werden beim Lesen still verworfen (gelten ohnehin nur
+  einen Tag) und beim nächsten Speichern ersetzt.
+- Der gesuchte Raum aus Spotlight oder der Lehrenden-Übersicht bleibt beim
+  Tageswechsel im Fokus und zeigt den Status für den gewählten Tag.
+
+### Offen
+
+- Ein Termin von Sonntag spät bis Montag früh liegt im iCal der Woche, in der er
+  beginnt. Für den Montag der Folgewoche wird nur deren Export ausgewertet; ob das
+  LSF solche Termine dort auch führt, ist nicht geprüft (innerhalb einer Woche zählt
+  der Teil nach Mitternacht richtig).
+- Die Pill-Reihe ist nur in den Tests und im Code geprüft, nicht auf einem Gerät
+  angesehen (Emulator ohne freien Speicher für die Installation).

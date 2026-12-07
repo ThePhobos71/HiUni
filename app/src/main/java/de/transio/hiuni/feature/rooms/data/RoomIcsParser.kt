@@ -62,6 +62,19 @@ object RoomIcsParser {
     fun busySpansOn(ics: String, date: LocalDate): List<BusySpan> =
         busySpansOn(parseEvents(ics), date)
 
+    /**
+     * Belegte Spannen für [days] aufeinanderfolgende Tage ab [from], in dieser
+     * Reihenfolge. Der Export wird nur einmal gelesen; ein Wochenexport des LSF
+     * enthält die Termine aller Tage seiner Woche.
+     */
+    fun busySpansByDay(ics: String, from: LocalDate, days: Int): Map<LocalDate, List<BusySpan>> {
+        val events = parseEvents(ics)
+        return (0 until days).associate { offset ->
+            val date = from.plusDays(offset.toLong())
+            date to busySpansOn(events, date)
+        }
+    }
+
     fun parseEvents(ics: String): List<Event> {
         val events = mutableListOf<Event>()
         var props: MutableList<Property>? = null

@@ -3,6 +3,8 @@ package de.transio.hiuni.feature.rooms.data
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import de.transio.hiuni.core.common.AppResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -56,71 +58,166 @@ class FreeRoomsRepositoryTest {
         source.ics = fixture("sc_a_1_19_kw46.ics")
     }
 
+    private fun d(iso: String) = LocalDate.parse(iso)
+    private fun at(instant: String) {
+        clock = Clock.fixed(Instant.parse(instant), ZoneId.of("Europe/Berlin"))
+    }
+
     @Test
-    fun `laedt nur Raeume des Campus, wertet heute aus und fragt die aktuelle Woche an`() = runTest(dispatcher) {
+    fun `laedt nur Raeume des Campus, wertet die ganze Woche aus und fragt sie einmal an`() = runTest(dispatcher) {
         val progress = mutableListOf<LoadProgress>()
-        val result = repo().load(Campus.SAMELSON) { progress += it }
+        val result = repo().load(Campus.SAMELSON, d("2026-11-12")) { progress += it }
 
         val snap = (result as AppResult.Success).data
-        assertEquals("2026-11-12", snap.date)
+        assertEquals("2026-11-09", snap.weekStart)
+        assertEquals("2026-11-12", snap.loadedOn)
         assertEquals(listOf("SC.A.0.09", "SC.B.0.37"), snap.rooms.map { it.room.code })
+        val thursday = snap.roomsOn(d("2026-11-12"))!!
         assertEquals(
             listOf(BusySpan(540, 600), BusySpan(660, 720), BusySpan(780, 840), BusySpan(960, 1080)),
-            snap.rooms.first { it.room.rgid == 2 }.busy
+            thursday.first { it.room.rgid == 2 }.busy
         )
-        assertEquals(emptyList<BusySpan>(), snap.rooms.first { it.room.rgid == 245 }.busy)
-        assertEquals(setOf("46_2026"), source.requestedWeeks.toSet())
+        assertEquals(emptyList<BusySpan>(), thursday.first { it.room.rgid == 245 }.busy)
+        // Mittwoch derselben Woche aus demselben Export: Serie plus Einzeltermin.
+        assertEquals(listOf(BusySpan(600, 840)), snap.roomsOn(d("2026-11-11"))!!.first { it.room.rgid == 2 }.busy)
+        assertEquals(emptyList<BusySpan>(), snap.roomsOn(d("2026-11-15"))!!.first { it.room.rgid == 2 }.busy)
+        assertEquals(listOf("46_2026", "46_2026"), source.requestedWeeks)
         assertEquals(LoadProgress(0, 2), progress.first())
         assertEquals(LoadProgress(2, 2), progress.last())
     }
 
     @Test
-    fun `Stand gilt bis Tagesende und kommt danach nicht mehr aus dem Speicher`() = runTest(dispatcher) {
-        repo().load(Campus.SAMELSON)
+    fun `ausserhalb der geladenen Woche gibt es keine Belegung, also nie falsch frei`() = runTest(dispatcher) {
+        val snap = (repo().load(Campus.SAMELSON, d("2026-11-12")) as AppResult.Success).data
+        assertNull(snap.roomsOn(d("2026-11-08")))
+        assertNull(snap.roomsOn(d("2026-11-16")))
+    }
+
+    @Test
+    fun `anderer Tag derselben Woche kommt ohne neuen Abruf aus dem Speicher`() = runTest(dispatcher) {
+        repo().load(Campus.SAMELSON, d("2026-11-12"))
         val calls = source.calls.get()
-        assertEquals("2026-11-12", repo().cached(Campus.SAMELSON)?.date)
+
+        assertEquals("2026-11-09", repo().cached(Campus.SAMELSON, d("2026-11-13"))?.weekStart)
+        assertEquals("2026-11-09", repo().cached(Campus.SAMELSON, d("2026-11-15"))?.weekStart)
+        assertNull(repo().cached(Campus.SAMELSON, d("2026-11-16")))
+        assertEquals(calls, source.calls.get())
+    }
+
+    @Test
+    fun `Tag in der naechsten Woche laedt diese Woche und behaelt die aktuelle`() = runTest(dispatcher) {
+        repo().load(Campus.SAMELSON, d("2026-11-12"))
+        source.requestedWeeks.clear()
+
+        val next = (repo().load(Campus.SAMELSON, d("2026-11-17")) as AppResult.Success).data
+
+        assertEquals(listOf("47_2026", "47_2026"), source.requestedWeeks)
+        assertEquals("2026-11-16", next.weekStart)
+        assertEquals("2026-11-16", repo().cached(Campus.SAMELSON, d("2026-11-22"))?.weekStart)
+        assertEquals("2026-11-09", repo().cached(Campus.SAMELSON, d("2026-11-12"))?.weekStart)
+    }
+
+    @Test
+    fun `Stand gilt bis Tagesende und kommt danach nicht mehr aus dem Speicher`() = runTest(dispatcher) {
+        repo().load(Campus.SAMELSON, d("2026-11-12"))
+        repo().load(Campus.SAMELSON, d("2026-11-18"))
+        val calls = source.calls.get()
+        assertEquals("2026-11-12", repo().cached(Campus.SAMELSON, d("2026-11-12"))?.loadedOn)
         assertEquals(calls, source.calls.get())
 
-        clock = Clock.fixed(Instant.parse("2026-11-12T22:59:00Z"), ZoneId.of("Europe/Berlin"))
-        assertEquals("2026-11-12", repo().cached(Campus.SAMELSON)?.date)
+        at("2026-11-12T22:59:00Z")
+        assertEquals("2026-11-12", repo().cached(Campus.SAMELSON, d("2026-11-13"))?.loadedOn)
 
-        clock = Clock.fixed(Instant.parse("2026-11-12T23:01:00Z"), ZoneId.of("Europe/Berlin"))
-        assertNull(repo().cached(Campus.SAMELSON))
+        at("2026-11-12T23:01:00Z")
+        assertNull(repo().cached(Campus.SAMELSON, d("2026-11-13")))
+        assertNull(repo().cached(Campus.SAMELSON, d("2026-11-18")))
+    }
+
+    @Test
+    fun `Jahreswechsel - Woche 53 und Woche 1 mit LSF-Schluessel und Montag`() = runTest(dispatcher) {
+        at("2026-12-31T09:00:00Z")
+        val week53 = (repo().load(Campus.SAMELSON, d("2027-01-01")) as AppResult.Success).data
+        assertEquals("2026-12-28", week53.weekStart)
+        assertEquals(setOf("53_2026"), source.requestedWeeks.toSet())
+        assertEquals("2026-12-28", repo().cached(Campus.SAMELSON, d("2026-12-31"))?.weekStart)
+        assertEquals("2026-12-28", repo().cached(Campus.SAMELSON, d("2027-01-03"))?.weekStart)
+
+        source.requestedWeeks.clear()
+        val week1 = (repo().load(Campus.SAMELSON, d("2027-01-04")) as AppResult.Success).data
+        assertEquals("2027-01-04", week1.weekStart)
+        assertEquals(setOf("1_2027"), source.requestedWeeks.toSet())
+        // Montag 28.12. fällt per EXDATE aus, Montag 4.1. findet statt.
+        assertEquals(emptyList<BusySpan>(), week53.roomsOn(d("2026-12-28"))!!.first { it.room.rgid == 2 }.busy)
+        assertEquals(
+            listOf(BusySpan(540, 720), BusySpan(960, 1080)),
+            week1.roomsOn(d("2027-01-04"))!!.first { it.room.rgid == 2 }.busy
+        )
+    }
+
+    @Test
+    fun `alter Stand im bisherigen Format wird still verworfen`() = runTest(dispatcher) {
+        val legacy = """{"campus":"SAMELSON","date":"2026-11-12","fetchedAt":1,""" +
+            """"rooms":[{"room":{"rgid":2,"code":"SC.A.0.09","type":"Seminarraum","campus":"SAMELSON"},""" +
+            """"busy":[{"startMinute":0,"endMinute":1440}]}],"missing":[]}"""
+        dataStore.edit {
+            it[stringPreferencesKey("rooms_snapshot_SAMELSON")] = legacy
+            it[stringPreferencesKey("rooms_snapshot_HAUPTCAMPUS")] = legacy.replace("SAMELSON", "HAUPTCAMPUS")
+        }
+
+        assertNull(repo().cached(Campus.SAMELSON, d("2026-11-12")))
+        assertEquals(emptyList<WeekSnapshot>(), store.weeks(Campus.SAMELSON))
+
+        val loaded = (repo().load(Campus.SAMELSON, d("2026-11-12")) as AppResult.Success).data
+        assertEquals(loaded, repo().cached(Campus.SAMELSON, d("2026-11-12")))
+        // Der unlesbare Stand des anderen Campus wird beim Speichern mit aufgeräumt.
+        assertNull(dataStore.data.first()[stringPreferencesKey("rooms_snapshot_HAUPTCAMPUS")])
     }
 
     @Test
     fun `Teilfehler - geladene Raeume bleiben, fehlende werden benannt und einzeln nachgeholt`() = runTest(dispatcher) {
         source.failing += 245
-        val first = (repo().load(Campus.SAMELSON) as AppResult.Success).data
+        val first = (repo().load(Campus.SAMELSON, d("2026-11-12")) as AppResult.Success).data
         assertEquals(listOf("SC.A.0.09"), first.rooms.map { it.room.code })
         assertEquals(listOf("SC.B.0.37"), first.missing.map { it.code })
 
         source.failing.clear()
         source.requestedRooms.clear()
-        val second = (repo().retryMissing(Campus.SAMELSON) as AppResult.Success).data
+        source.requestedWeeks.clear()
+        val second = (repo().retryMissing(Campus.SAMELSON, d("2026-11-14")) as AppResult.Success).data
         assertEquals(listOf(245), source.requestedRooms)
+        assertEquals(listOf("46_2026"), source.requestedWeeks)
         assertEquals(listOf("SC.A.0.09", "SC.B.0.37"), second.rooms.map { it.room.code })
         assertTrue(second.missing.isEmpty())
-        assertEquals(second, repo().cached(Campus.SAMELSON))
+        assertEquals(second, repo().cached(Campus.SAMELSON, d("2026-11-12")))
+    }
+
+    @Test
+    fun `fehlende nachholen ohne Stand der Woche laedt diese Woche voll`() = runTest(dispatcher) {
+        repo().load(Campus.SAMELSON, d("2026-11-12"))
+        source.requestedWeeks.clear()
+
+        repo().retryMissing(Campus.SAMELSON, d("2026-11-17"))
+
+        assertEquals(listOf("47_2026", "47_2026"), source.requestedWeeks)
     }
 
     @Test
     fun `alles fehlgeschlagen ist ein Fehler und laesst den alten Stand stehen`() = runTest(dispatcher) {
-        repo().load(Campus.SAMELSON)
-        val before = repo().cached(Campus.SAMELSON)
+        repo().load(Campus.SAMELSON, d("2026-11-12"))
+        val before = repo().cached(Campus.SAMELSON, d("2026-11-12"))
         source.failing += listOf(2, 245)
-        clock = Clock.fixed(Instant.parse("2026-11-12T13:30:00Z"), ZoneId.of("Europe/Berlin"))
+        at("2026-11-12T13:30:00Z")
 
-        val result = repo().load(Campus.SAMELSON)
+        val result = repo().load(Campus.SAMELSON, d("2026-11-12"))
         assertTrue(result is AppResult.Failure)
-        assertEquals(before, repo().cached(Campus.SAMELSON))
+        assertEquals(before, repo().cached(Campus.SAMELSON, d("2026-11-12")))
     }
 
     @Test
     fun `erreichbare Raumliste ohne Raeume ist ein Datenfehler, kein Verbindungsfehler`() = runTest(dispatcher) {
         source.roomList = "<html><body>nichts</body></html>"
 
-        val result = repo().load(Campus.SAMELSON)
+        val result = repo().load(Campus.SAMELSON, d("2026-11-12"))
 
         assertTrue((result as AppResult.Failure).error is RoomDataException)
     }
@@ -128,8 +225,8 @@ class FreeRoomsRepositoryTest {
     @Test
     fun `Raumliste nicht erreichbar ist ein Fehler`() = runTest(dispatcher) {
         source.roomListFails = true
-        assertTrue(repo().load(Campus.SAMELSON) is AppResult.Failure)
-        assertNull(repo().cached(Campus.SAMELSON))
+        assertTrue(repo().load(Campus.SAMELSON, d("2026-11-12")) is AppResult.Failure)
+        assertNull(repo().cached(Campus.SAMELSON, d("2026-11-12")))
     }
 
     @Test
@@ -141,7 +238,7 @@ class FreeRoomsRepositoryTest {
         (1..10).forEach { source.plans[1000 + it] = fixture("raumplan_leer.html") }
         source.planDelayMs = 50
 
-        val snap = (repo().load(Campus.SAMELSON) as AppResult.Success).data
+        val snap = (repo().load(Campus.SAMELSON, d("2026-11-12")) as AppResult.Success).data
         assertEquals(10, snap.rooms.size)
         assertEquals(FreeRoomsRepository.MAX_PARALLEL, source.maxConcurrent)
     }
@@ -152,10 +249,19 @@ class FreeRoomsRepositoryTest {
         store.setCampus(Campus.HAUPTCAMPUS)
         assertEquals(Campus.HAUPTCAMPUS, store.selectedCampus.first())
 
-        store.save(CampusSnapshot(Campus.HAUPTCAMPUS, "2026-11-11", 0, emptyList()))
-        store.save(CampusSnapshot(Campus.SAMELSON, "2026-11-12", 0, emptyList()))
-        assertNull(store.snapshot(Campus.HAUPTCAMPUS))
-        assertEquals("2026-11-12", store.snapshot(Campus.SAMELSON)?.date)
+        store.saveWeek(WeekSnapshot(Campus.HAUPTCAMPUS, "2026-11-09", "2026-11-11", 0, emptyList()))
+        store.saveWeek(WeekSnapshot(Campus.SAMELSON, "2026-11-16", "2026-11-11", 0, emptyList()))
+        store.saveWeek(WeekSnapshot(Campus.SAMELSON, "2026-11-09", "2026-11-12", 0, emptyList()))
+        assertEquals(emptyList<WeekSnapshot>(), store.weeks(Campus.HAUPTCAMPUS))
+        // Die Woche vom Vortag fliegt raus, die heutige bleibt.
+        assertEquals(listOf("2026-11-09"), store.weeks(Campus.SAMELSON).map { it.weekStart })
+
+        store.saveWeek(WeekSnapshot(Campus.SAMELSON, "2026-11-16", "2026-11-12", 0, emptyList()))
+        store.saveWeek(WeekSnapshot(Campus.SAMELSON, "2026-11-09", "2026-11-12", 5, emptyList()))
+        assertEquals(
+            listOf("2026-11-09" to 5L, "2026-11-16" to 0L),
+            store.weeks(Campus.SAMELSON).map { it.weekStart to it.fetchedAt }.sortedBy { it.first }
+        )
     }
 
     @Test
@@ -167,7 +273,7 @@ class FreeRoomsRepositoryTest {
 
     @Test
     fun `Laden im Raumfinder legt die ganze Raumliste fuer die Suche ab`() = runTest(dispatcher) {
-        repo().load(Campus.SAMELSON)
+        repo().load(Campus.SAMELSON, d("2026-11-12"))
         val cached = store.roomList.first()
         assertEquals(7, cached?.rooms?.size)
         assertTrue(cached!!.rooms.any { it.campus == Campus.HAUPTCAMPUS })

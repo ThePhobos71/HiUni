@@ -56,11 +56,13 @@ import de.transio.hiuni.feature.rooms.data.FreeRoomCalculator
 import de.transio.hiuni.feature.rooms.data.LsfRoom
 import de.transio.hiuni.ui.responsive.FullWidthContent
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 
 /**
- * Raumfinder: Campus wählen, sofort die jetzt freien Seminarräume und Hörsäle sehen.
+ * Raumfinder: Campus wählen, sofort die jetzt freien Seminarräume und Hörsäle sehen,
+ * oder die eines der nächsten Tage zu einer vollen Stunde.
  * Aufbau wie der Bibliothek-Screen (Kopf mit Titel, Status-Pill, Untertitel und
  * Pill-Reihen; darunter Karten), alles handgestylt aus Surface und Text.
  */
@@ -74,6 +76,7 @@ fun FreeRoomsScreen(viewModel: FreeRoomsViewModel = hiltViewModel()) {
             FreeRoomsHeader(
                 state = state,
                 onSelectCampus = viewModel::selectCampus,
+                onSelectDay = viewModel::selectDay,
                 onSelectTime = viewModel::selectTime,
                 onReload = viewModel::reload
             )
@@ -88,13 +91,14 @@ fun FreeRoomsScreen(viewModel: FreeRoomsViewModel = hiltViewModel()) {
 }
 
 /* ───────────────────────────────────────────────────────────
- * Kopf: Titel · Frei-Pill · Datum und Stand · Campus · Uhrzeit
+ * Kopf: Titel · Frei-Pill · Datum und Stand · Campus · Tag · Uhrzeit
  * ─────────────────────────────────────────────────────────── */
 
 @Composable
 private fun FreeRoomsHeader(
     state: FreeRoomsUiState,
     onSelectCampus: (Campus) -> Unit,
+    onSelectDay: (LocalDate) -> Unit,
     onSelectTime: (Int?) -> Unit,
     onReload: () -> Unit
 ) {
@@ -103,7 +107,7 @@ private fun FreeRoomsHeader(
     val snapshot = state.snapshot
 
     val subtitle = buildString {
-        if (state.today != java.time.LocalDate.MIN) append(state.today.format(DateTimeFormats.dayFull))
+        if (state.today != LocalDate.MIN) append(state.day.format(DateTimeFormats.dayFull))
         if (snapshot != null) {
             if (isNotEmpty()) append(" · ")
             append("Stand ").append(clockOf(snapshot.fetchedAt))
@@ -159,7 +163,14 @@ private fun FreeRoomsHeader(
         )
         Spacer(Modifier.height(8.dp))
         PillRow(
-            options = listOf<Int?>(null) + state.timeOptions,
+            options = state.dayOptions,
+            isSelected = { it == state.day },
+            label = { FreeRoomsViewModel.dayLabel(it, state.today) },
+            onSelect = onSelectDay
+        )
+        Spacer(Modifier.height(8.dp))
+        PillRow(
+            options = if (state.isToday) listOf<Int?>(null) + state.timeOptions else state.timeOptions,
             isSelected = { it == state.chosenMinute },
             label = { minute -> minute?.let(FreeRoomCalculator::clock) ?: "Jetzt" },
             onSelect = onSelectTime
@@ -180,7 +191,11 @@ private fun FreeRoomsBody(
 ) {
     val semantics = HiUniColors.semantics
     val snapshot = state.snapshot
-    val timeLabel = if (state.chosenMinute == null) "Jetzt" else "Um ${FreeRoomCalculator.clock(state.atMinute)}"
+    val timeLabel = when {
+        state.chosenMinute == null -> "Jetzt"
+        state.isToday -> "Um ${FreeRoomCalculator.clock(state.atMinute)}"
+        else -> "${FreeRoomsViewModel.dayLabel(state.day, state.today)} um ${FreeRoomCalculator.clock(state.atMinute)}"
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -191,8 +206,8 @@ private fun FreeRoomsBody(
             item(key = "choose") {
                 InfoCard(
                     title = "Campus wählen",
-                    body = "Wähle oben einen Campus. Die Raumpläne werden dann einmal für heute " +
-                        "aus dem LSF geladen und bis heute Abend gemerkt."
+                    body = "Wähle oben einen Campus. Die Raumpläne werden dann einmal für die " +
+                        "ganze Woche aus dem LSF geladen und bis heute Abend gemerkt."
                 )
             }
             return@LazyColumn
@@ -205,6 +220,7 @@ private fun FreeRoomsBody(
                     status = state.focusStatus,
                     free = state.focusFree,
                     loading = state.isLoading,
+                    today = state.isToday,
                     onClose = onClearFocus
                 )
             }
@@ -231,7 +247,8 @@ private fun FreeRoomsBody(
                 item(key = "expired") {
                     InfoCard(
                         title = "Neuer Tag",
-                        body = "Der Stand war von gestern. Tippe auf \"Neu laden\", um die Raumpläne für heute zu holen.",
+                        body = "Der Stand war von gestern. Tippe auf \"Neu laden\", um die Raumpläne " +
+                            (if (state.isToday) "für heute" else "für diesen Tag") + " zu holen.",
                         accent = semantics.amber
                     )
                 }
@@ -255,7 +272,11 @@ private fun FreeRoomsBody(
         if (state.result.free.isEmpty()) {
             item(key = "free-empty") {
                 Text(
-                    text = "Gerade ist hier laut LSF kein Raum frei.",
+                    text = if (state.chosenMinute == null) {
+                        "Gerade ist hier laut LSF kein Raum frei."
+                    } else {
+                        "Zu dieser Zeit ist hier laut LSF kein Raum frei."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = semantics.onSurfaceMuted,
                     modifier = Modifier.padding(start = 4.dp)
@@ -263,7 +284,7 @@ private fun FreeRoomsBody(
             }
         }
         items(state.result.free, key = { "free-${it.room.rgid}" }) {
-            FreeRoomCard(it, highlighted = it.room.code == state.focusCode)
+            FreeRoomCard(it, today = state.isToday, highlighted = it.room.code == state.focusCode)
         }
 
         if (state.result.busy.isNotEmpty()) {
@@ -272,18 +293,18 @@ private fun FreeRoomsBody(
                 SectionLabel("Belegt")
             }
             items(state.result.busy, key = { "busy-${it.room.rgid}" }) {
-                BusyRoomCard(it, highlighted = it.room.code == state.focusCode)
+                BusyRoomCard(it, today = state.isToday, highlighted = it.room.code == state.focusCode)
             }
         }
     }
 }
 
 @Composable
-private fun FreeRoomCard(entry: FreeRoom, highlighted: Boolean) {
+private fun FreeRoomCard(entry: FreeRoom, today: Boolean, highlighted: Boolean) {
     val semantics = HiUniColors.semantics
     RoomCard(
         room = entry.room,
-        status = FreeRoomCalculator.statusText(entry),
+        status = FreeRoomCalculator.statusText(entry, today),
         statusColor = semantics.green,
         statusBackground = semantics.greenSurface,
         muted = false,
@@ -292,11 +313,11 @@ private fun FreeRoomCard(entry: FreeRoom, highlighted: Boolean) {
 }
 
 @Composable
-private fun BusyRoomCard(entry: BusyRoom, highlighted: Boolean) {
+private fun BusyRoomCard(entry: BusyRoom, today: Boolean, highlighted: Boolean) {
     val semantics = HiUniColors.semantics
     RoomCard(
         room = entry.room,
-        status = FreeRoomCalculator.statusText(entry),
+        status = FreeRoomCalculator.statusText(entry, today),
         statusColor = semantics.onSurfaceMuted,
         statusBackground = semantics.surfaceAlt,
         muted = true,
@@ -306,10 +327,21 @@ private fun BusyRoomCard(entry: BusyRoom, highlighted: Boolean) {
 
 /** Karte "Gesuchter Raum" für einen Treffer aus der Spotlight-Suche. */
 @Composable
-private fun FocusCard(code: String, status: String?, free: Boolean, loading: Boolean, onClose: () -> Unit) {
+private fun FocusCard(
+    code: String,
+    status: String?,
+    free: Boolean,
+    loading: Boolean,
+    today: Boolean,
+    onClose: () -> Unit
+) {
     val colors = MaterialTheme.colorScheme
     val semantics = HiUniColors.semantics
-    val statusText = status ?: if (loading) "Status nach dem Laden" else "Raum steht nicht im heutigen Stand"
+    val statusText = status ?: when {
+        loading -> "Status nach dem Laden"
+        today -> "Raum steht nicht im heutigen Stand"
+        else -> "Raum steht nicht im Stand für diesen Tag"
+    }
     Surface(
         color = colors.surface,
         shape = RoundedCornerShape(HiUniRadii.card),
@@ -478,7 +510,7 @@ private fun ProgressCard(done: Int, total: Int) {
                 )
             }
             Text(
-                text = "Einmal pro Tag, danach geht die Suche sofort und auch offline.",
+                text = "Einmal pro Tag für die ganze Woche, danach geht die Suche sofort und auch offline.",
                 style = MaterialTheme.typography.bodySmall,
                 color = semantics.onSurfaceMuted,
                 modifier = Modifier.padding(top = 8.dp)

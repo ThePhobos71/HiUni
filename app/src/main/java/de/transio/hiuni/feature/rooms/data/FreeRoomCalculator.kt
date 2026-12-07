@@ -1,13 +1,13 @@
 package de.transio.hiuni.feature.rooms.data
 
-/** Ein zur gefragten Uhrzeit freier Raum. `freeUntilMinute == null`: heute nichts mehr. */
+/** Ein zur gefragten Uhrzeit freier Raum. `freeUntilMinute == null`: an dem Tag nichts mehr. */
 data class FreeRoom(val room: LsfRoom, val freeUntilMinute: Int?)
 
 /**
  * Ein zur gefragten Uhrzeit belegter Raum.
  *
  * @property busyUntilMinute     Ende der laufenden (zusammengefassten) Belegung, 1440 = bis Tagesende.
- * @property freeAfterUntilMinute Ende der freien Zeit danach, `null` = danach heute frei.
+ * @property freeAfterUntilMinute Ende der freien Zeit danach, `null` = danach bis Tagesende frei.
  */
 data class BusyRoom(val room: LsfRoom, val busyUntilMinute: Int, val freeAfterUntilMinute: Int?)
 
@@ -58,19 +58,24 @@ object FreeRoomCalculator {
         )
     }
 
-    /** "frei bis 16:00" oder "frei, heute nichts mehr". */
-    fun statusText(room: FreeRoom): String =
-        room.freeUntilMinute?.let { "frei bis ${clock(it)}" } ?: "frei, heute nichts mehr"
+    /**
+     * "frei bis 16:00" oder "frei, heute nichts mehr"; für einen anderen Tag als heute
+     * ([today] = false) "frei, an diesem Tag nichts mehr".
+     */
+    fun statusText(room: FreeRoom, today: Boolean = true): String =
+        room.freeUntilMinute?.let { "frei bis ${clock(it)}" } ?: "frei, ${dayWord(today)} nichts mehr"
 
     /**
      * "belegt bis 14:00, danach frei", "belegt bis 14:00, danach frei bis 16:00"
-     * oder "heute durchgehend belegt".
+     * oder "heute durchgehend belegt" (anderer Tag: "an diesem Tag durchgehend belegt").
      */
-    fun statusText(room: BusyRoom): String {
-        if (room.busyUntilMinute >= END_OF_DAY) return "heute durchgehend belegt"
+    fun statusText(room: BusyRoom, today: Boolean = true): String {
+        if (room.busyUntilMinute >= END_OF_DAY) return "${dayWord(today)} durchgehend belegt"
         val base = "belegt bis ${clock(room.busyUntilMinute)}, danach frei"
         return room.freeAfterUntilMinute?.let { "$base bis ${clock(it)}" } ?: base
     }
+
+    private fun dayWord(today: Boolean): String = if (today) "heute" else "an diesem Tag"
 
     fun clock(minuteOfDay: Int): String = "%02d:%02d".format(minuteOfDay / 60, minuteOfDay % 60)
 }

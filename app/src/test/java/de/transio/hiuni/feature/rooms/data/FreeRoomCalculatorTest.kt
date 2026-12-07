@@ -60,4 +60,20 @@ class FreeRoomCalculatorTest {
             FreeRoomCalculator.statusText(BusyRoom(room("A"), FreeRoomCalculator.END_OF_DAY, null))
         )
     }
+    @Test
+    fun `Statustexte fuer einen anderen Tag nennen nicht heute`() {
+        assertEquals("frei bis 16:00", FreeRoomCalculator.statusText(FreeRoom(room("A"), m("16:00")), today = false))
+        assertEquals(
+            "frei, an diesem Tag nichts mehr",
+            FreeRoomCalculator.statusText(FreeRoom(room("A"), null), today = false)
+        )
+        assertEquals(
+            "belegt bis 14:00, danach frei",
+            FreeRoomCalculator.statusText(BusyRoom(room("A"), m("14:00"), null), today = false)
+        )
+        assertEquals(
+            "an diesem Tag durchgehend belegt",
+            FreeRoomCalculator.statusText(BusyRoom(room("A"), FreeRoomCalculator.END_OF_DAY, null), today = false)
+        )
+    }
 }

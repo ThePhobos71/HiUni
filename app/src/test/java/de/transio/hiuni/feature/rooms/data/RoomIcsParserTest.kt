@@ -9,6 +9,9 @@ import java.time.LocalDate
  *  - `sc_a_1_19_kw46.ics`: Termine von SC.A.1.19 aus der Wochenansicht KW 46.
  *  - `hoersaal_sonderfaelle.ics`: Sonderfälle aus Hörsaal 1 und Hörsaal 4
  *    (Einzeltermin per EXDATE gestrichen, 14-täglich, Block Mo bis Fr, täglich).
+ *  - `kc_52_1_23_kw3_2027.ics`: ungekürzter Export von KC.52.1.23 aus der Wochenansicht
+ *    KW 3/2027 (abgerufen 2026-12-07), mit 14-täglicher Serie und Einzelterminen am
+ *    Freitag und Samstag.
  */
 class RoomIcsParserTest {
 
@@ -165,5 +168,55 @@ class RoomIcsParserTest {
             )
         )
         assertEquals(listOf(BusySpan(480, 600)), RoomIcsParser.busySpansOn(events, d("2026-11-20")))
+    }
+    // ── Ganze Woche aus einem Abruf ─────────────────────────────────────
+
+    @Test
+    fun `Wochenexport liefert jeden Tag der Woche, auch Samstag und 14-taeglich`() {
+        val week = RoomIcsParser.busySpansByDay(fixture("kc_52_1_23_kw3_2027.ics"), d("2027-01-18"), 7)
+
+        assertEquals((18..24).map { d("2027-01-%02d".format(it)) }, week.keys.toList())
+        assertEquals(listOf(span("10:00", "14:00"), span("16:00", "17:45")), week[d("2027-01-18")])
+        // Dienstag: 14-tägliche Serie ab 27.10. liegt in KW 3 (12 Wochen später).
+        assertEquals(
+            listOf(span("10:00", "13:45"), span("14:00", "16:00"), span("18:00", "20:00")),
+            week[d("2027-01-19")]
+        )
+        assertEquals(listOf(span("10:00", "11:30")), week[d("2027-01-20")])
+        assertEquals(listOf(span("10:00", "14:00"), span("16:00", "18:00")), week[d("2027-01-21")])
+        assertEquals(listOf(span("12:00", "18:00")), week[d("2027-01-22")])
+        assertEquals(listOf(span("12:00", "16:00")), week[d("2027-01-23")])
+        assertEquals(emptyList<BusySpan>(), week[d("2027-01-24")])
+    }
+
+    @Test
+    fun `Woche ueber den Jahreswechsel, ISO-Woche 53, mit EXDATE`() {
+        val week = RoomIcsParser.busySpansByDay(fixture("sc_a_1_19_kw46.ics"), d("2026-12-28"), 7)
+        assertEquals(d("2027-01-03"), week.keys.last())
+        // Montag 28.12. fällt per EXDATE aus, Montag 4.1. findet wieder statt.
+        assertEquals(emptyList<BusySpan>(), week[d("2026-12-28")])
+        assertEquals(emptyList<BusySpan>(), week[d("2027-01-01")])
+        val next = RoomIcsParser.busySpansByDay(fixture("sc_a_1_19_kw46.ics"), d("2027-01-04"), 7)
+        assertEquals(listOf(span("09:00", "12:00"), span("16:00", "18:00")), next[d("2027-01-04")])
+    }
+
+    @Test
+    fun `Woche mit Sommerzeit-Umstellung und Termin ueber Mitternacht`() {
+        val ics = ics(
+            """
+            DTSTART;TZID=Europe/Berlin:20270301T100000
+            DTEND;TZID=Europe/Berlin:20270301T120000
+            RRULE:FREQ=WEEKLY;UNTIL=20270430T215900Z;INTERVAL=1;BYDAY=MO,SA
+            """,
+            """
+            DTSTART;TZID=Europe/Berlin:20270328T230000
+            DTEND;TZID=Europe/Berlin:20270329T013000
+            """
+        )
+        // Umstellung in der Nacht auf Sonntag, 28.3.2027; die Uhrzeiten bleiben Ortszeit.
+        val week = RoomIcsParser.busySpansByDay(ics, d("2027-03-22"), 14)
+        assertEquals(listOf(span("10:00", "12:00")), week[d("2027-03-27")])
+        assertEquals(listOf(span("23:00", "24:00")), week[d("2027-03-28")])
+        assertEquals(listOf(span("00:00", "01:30"), span("10:00", "12:00")), week[d("2027-03-29")])
     }
 }
