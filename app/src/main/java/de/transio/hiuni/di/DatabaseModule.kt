@@ -109,6 +109,12 @@ object DatabaseModule {
         database.learnwebAssignmentDao()
 
     @Provides
+    fun provideLearnwebFileDao(
+        database: AppDatabase
+    ): de.transio.hiuni.feature.learnweb.files.LearnwebFileDao =
+        database.learnwebFileDao()
+
+    @Provides
     fun provideGradeDao(
         database: AppDatabase
     ): de.transio.hiuni.feature.grades.data.GradeDao =

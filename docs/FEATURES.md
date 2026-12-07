@@ -105,6 +105,7 @@ LSF / Stud.IP hängen hinter CAS-SSO. **Status:** CAS-SSO ist inzwischen impleme
 | Fortschrittsbalken | ✅ | `SemesterProgress.kt` (`semesterProgress`) → `ProgressBar`/`SemesterProgressBar` |
 | „Note steht noch aus"-Hinweis | ✅ | `CoursesUiState.effectiveGrade` — echte Notenspiegel-Note (`CourseGradeMatcher` gegen `GradesRepository`) hat Vorrang, manuelle `CourseEntity.grade` überschreibt, „steht noch aus" nur als Fallback |
 | Verknüpfung Kurs ↔ Calendar-Event | ✅ | `SOURCE_LSF_STUNDENPLAN` + `sourceReference` in `LsfStundenplanRepository` (Upsert per Ref, Prune verwaister Events) |
+| Learnweb-Dateien am Kurs | ✅ | Karte "LEARNWEB" im Kurs-Detail führt zu den Dateien des zugeordneten Learnweb-Kurses. Zuordnung read-only in `LearnwebCourseLinker`: Veranstaltungsnummer plus Semester, dann Nummer der übergeordneten Vorlesung, dann gleicher Titel im selben Semester (ohne " - Übung"); nur eindeutige Treffer, sonst die ruhige Zeile "Kein Learnweb-Kurs zugeordnet" |
 
 ---
 
@@ -267,6 +268,7 @@ Features, die im Original-Katalog keine eigene Zeile hatten, inzwischen aber im 
 | CAS-SSO (Apereo, Uni-Hi) | ✅ | `core/auth/` — WebView-Login gegen `.../sso/login`, Ticket-Handling, `CasSession`/`CasCookieStore` |
 | LSF-Scraper (Kurse / Stundenplan / Klausuren) | ✅ | `feature/lsf/data/Lsf*Scraper.kt`, orchestriert via `core/sync/LsfSyncWorker` (`@HiltWorker`) |
 | Learnweb-Scraper | ✅ | `feature/learnweb/data/LearnwebScraper.kt` |
+| Learnweb-Dateien (Folien, Übungsblätter offline) | ✅ | `feature/learnweb/files/`: Kursseite nach festen Moodle-Mustern lesen (`LearnwebContentParser`: `mod/resource`, `mod/folder`, `pluginfile.php`, nur Abschnitte, nicht der Kursindex), Abgleich mit "neu" (`LearnwebFileMerge`), Tabellen `learnweb_files`/`learnweb_file_listings` (Migration 36 auf 37). Liste wird beim Öffnen des Kurses gelesen (höchstens alle 10 Min, Ziehen erzwingt), bis 5 Ordner gleich mit, sonst Ordner auf Tipp. Tippen lädt über `view.php?id=…&redirect=1` (Zwischenseite wird erkannt) nach `filesDir/learnweb/` und öffnet per FileProvider; "Alle laden" mit höchstens 2 Downloads gleichzeitig; "geändert" über die Revision im Weiterleitungsziel (bis 15 geladene Dateien je Abruf); Löschen je Datei oder Kurs, Speicher im Kurs und in der Learnweb-Liste sichtbar. Design: `docs/superpowers/specs/2026-12-07-learnweb-dateien-design.md` |
 | STW-ON-Mensa-Datenquelle | ✅ | `feature/mensa/data/MensaApiService.kt` (`sls.api.stw-on.de/v1`) |
 | unifilm.de-Scraper | ✅ | `feature/movies/data/MovieScraper.kt` |
 | HSP-Programm-Scraper | ✅ | `feature/sport/data/SportScraper.kt` inkl. freie Plätze und Kalender-Pin (nur die Buchung bleibt extern) |

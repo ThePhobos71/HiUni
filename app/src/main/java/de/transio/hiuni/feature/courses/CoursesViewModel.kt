@@ -14,6 +14,8 @@ import de.transio.hiuni.feature.courses.data.CourseEntity
 import de.transio.hiuni.feature.courses.data.CourseRepository
 import de.transio.hiuni.feature.grades.data.GradeEntity
 import de.transio.hiuni.feature.grades.data.GradesRepository
+import de.transio.hiuni.feature.learnweb.data.LearnwebCourse
+import de.transio.hiuni.feature.learnweb.data.LearnwebRepository
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -42,7 +44,8 @@ class CoursesViewModel @Inject constructor(
     private val gradesRepository: GradesRepository,
     private val lsfSyncScheduler: LsfSyncScheduler,
     private val searchSelection: SearchSelectionHolder,
-    private val notificationPrefs: CourseNotificationPrefsStore
+    private val notificationPrefs: CourseNotificationPrefsStore,
+    learnwebRepository: LearnwebRepository
 ) : ViewModel() {
 
     private val _selectedId = MutableStateFlow<String?>(null)
@@ -57,7 +60,8 @@ class CoursesViewModel @Inject constructor(
         _editing,
         _selectedSemester,
         _isRefreshing,
-        notificationPrefs.observeAll()
+        notificationPrefs.observeAll(),
+        learnwebRepository.observeCourses()
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val courses = values[0] as List<CourseEntity>
@@ -69,6 +73,8 @@ class CoursesViewModel @Inject constructor(
         val refreshing = values[5] as Boolean
         @Suppress("UNCHECKED_CAST")
         val prefs = values[6] as Map<String, CourseNotificationPrefs>
+        @Suppress("UNCHECKED_CAST")
+        val learnwebCourses = values[7] as List<LearnwebCourse>
         // Wenn der User noch nichts gewählt hat → neuestes Semester aus der Liste.
         val semesters = courses.map { it.semester }
             .filter { it.isNotBlank() }
@@ -84,7 +90,8 @@ class CoursesViewModel @Inject constructor(
             editing = editing,
             load = LoadStatus(isRefreshing = refreshing),
             isContentLoaded = true,
-            notificationPrefs = prefs
+            notificationPrefs = prefs,
+            learnwebCourses = learnwebCourses
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(60_000), CoursesUiState())
 

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.School
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -56,6 +57,8 @@ import de.transio.hiuni.feature.learnweb.LearnwebUiState
 import de.transio.hiuni.feature.learnweb.LearnwebViewModel
 import de.transio.hiuni.feature.learnweb.data.LearnwebAssignment
 import de.transio.hiuni.feature.learnweb.data.LearnwebCourse
+import de.transio.hiuni.feature.learnweb.files.LearnwebFileTypes
+import de.transio.hiuni.feature.learnweb.files.LearnwebOfflineSummary
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -67,6 +70,7 @@ import de.transio.hiuni.ui.responsive.FullWidthContent
 @Composable
 fun LearnwebScreen(
     onOpenSettings: () -> Unit = {},
+    onOpenFiles: (Long) -> Unit = {},
     viewModel: LearnwebViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -119,6 +123,7 @@ fun LearnwebScreen(
                         LearnwebBody(
                             state = state,
                             onOpenCourse = openCourse,
+                            onOpenFiles = onOpenFiles,
                             onOpenAssignment = openAssignment,
                             onOpenSettings = onOpenSettings
                         )
@@ -176,6 +181,7 @@ private fun LearnwebHeader(state: LearnwebUiState) {
 private fun LearnwebBody(
     state: LearnwebUiState,
     onOpenCourse: (LearnwebCourse) -> Unit,
+    onOpenFiles: (Long) -> Unit,
     onOpenAssignment: (LearnwebAssignment) -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -228,7 +234,12 @@ private fun LearnwebBody(
             }
         }
         items(state.courses, key = { it.courseId }) { course ->
-            CourseRow(course = course, onClick = { onOpenCourse(course) })
+            CourseRow(
+                course = course,
+                offline = state.offlineByCourse[course.courseId],
+                onClick = { onOpenFiles(course.courseId) },
+                onOpenInBrowser = { onOpenCourse(course) }
+            )
         }
     }
 }
@@ -409,7 +420,12 @@ private fun SubmissionStatusBadge(status: String, label: String) {
 }
 
 @Composable
-private fun CourseRow(course: LearnwebCourse, onClick: () -> Unit) {
+private fun CourseRow(
+    course: LearnwebCourse,
+    offline: LearnwebOfflineSummary?,
+    onClick: () -> Unit,
+    onOpenInBrowser: () -> Unit
+) {
     val colors = MaterialTheme.colorScheme
     val semantics = HiUniColors.semantics
     Surface(
@@ -418,13 +434,13 @@ private fun CourseRow(course: LearnwebCourse, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clickable(
-                onClickLabel = "Im Browser öffnen",
+                onClickLabel = "Dateien ansehen",
                 role = Role.Button,
                 onClick = onClick
             )
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 6.dp, top = 14.dp, bottom = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -436,23 +452,28 @@ private fun CourseRow(course: LearnwebCourse, onClick: () -> Unit) {
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "Tippen zum Öffnen",
+                    text = if (offline != null && offline.fileCount > 0) {
+                        val files = if (offline.fileCount == 1) "1 Datei" else "${offline.fileCount} Dateien"
+                        "$files offline · ${LearnwebFileTypes.formatSize(offline.bytes)}"
+                    } else {
+                        "Dateien ansehen"
+                    },
                     style = MaterialTheme.typography.bodySmall,
-                    color = semantics.onSurfaceMuted,
+                    color = if (offline != null && offline.fileCount > 0) semantics.green else semantics.onSurfaceMuted,
                     fontWeight = FontWeight.Medium
                 )
             }
-            Spacer(Modifier.width(12.dp))
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                contentDescription = "Im Browser öffnen",
-                tint = semantics.onSurfaceMuted
-            )
+            Spacer(Modifier.width(4.dp))
+            IconButton(onClick = onOpenInBrowser) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                    contentDescription = "Im Browser öffnen",
+                    tint = semantics.onSurfaceMuted
+                )
+            }
         }
     }
 }
-
-
 
 @Composable
 private fun EmptyState(

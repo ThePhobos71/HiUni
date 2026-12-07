@@ -427,6 +427,51 @@ val MIGRATION_35_36 = object : Migration(35, 36) {
     }
 }
 
+val MIGRATION_36_37 = object : Migration(36, 37) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // Learnweb-Dateien je Kurs: Liste aus der Kursseite plus Zustand der Kopie
+        // auf dem Gerät (die Datei selbst liegt in filesDir/learnweb/, nicht in der DB).
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS learnweb_files (
+                fileKey TEXT NOT NULL PRIMARY KEY,
+                courseId INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                parentKey TEXT,
+                sectionIndex INTEGER NOT NULL,
+                sectionName TEXT NOT NULL,
+                position INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                subfolder TEXT NOT NULL,
+                typeKey TEXT,
+                url TEXT NOT NULL,
+                isNew INTEGER NOT NULL,
+                removedRemotely INTEGER NOT NULL,
+                localPath TEXT,
+                localName TEXT,
+                mimeType TEXT,
+                sizeBytes INTEGER,
+                downloadedAt INTEGER,
+                downloadedRevision TEXT,
+                remoteRevision TEXT,
+                folderLoadedAt INTEGER,
+                firstSeenAt INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_learnweb_files_courseId ON learnweb_files(courseId)")
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS learnweb_file_listings (
+                courseId INTEGER NOT NULL PRIMARY KEY,
+                listedAt INTEGER NOT NULL,
+                otherCount INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+}
+
 val MIGRATION_30_31 = object : Migration(30, 31) {
     override fun migrate(db: SupportSQLiteDatabase) {
         // Learnweb (Moodle) eingeschriebene Kurse aus dem Dashboard-Scrape.
@@ -597,5 +642,6 @@ val ALL_MIGRATIONS: Array<Migration> = arrayOf(
     MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27,
     MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30,
     MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33,
-    MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36
+    MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36,
+    MIGRATION_36_37
 )

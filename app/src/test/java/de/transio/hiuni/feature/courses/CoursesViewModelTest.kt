@@ -17,6 +17,9 @@ import de.transio.hiuni.feature.grades.data.GradeStatus
 import de.transio.hiuni.feature.grades.data.GradesRepository
 import de.transio.hiuni.feature.grades.data.GradesSummaryEntity
 import de.transio.hiuni.feature.grades.data.GradesSyncResult
+import de.transio.hiuni.feature.learnweb.data.LearnwebCourse
+import de.transio.hiuni.feature.learnweb.data.LearnwebRepository
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -82,7 +85,13 @@ class CoursesViewModelTest {
 
     private val notificationPrefs = FakeCourseNotificationPrefsStore()
 
-    private fun newVm() = CoursesViewModel(courseRepo, gradesRepo, scheduler, selectionHolder, notificationPrefs)
+    private val learnwebCourses = MutableStateFlow<List<LearnwebCourse>>(emptyList())
+    private val learnwebRepo = mockk<LearnwebRepository> {
+        every { observeCourses() } returns learnwebCourses
+    }
+
+    private fun newVm() =
+        CoursesViewModel(courseRepo, gradesRepo, scheduler, selectionHolder, notificationPrefs, learnwebRepo)
 
     private fun course(id: String, name: String, semester: String, lsfCode: String?, grade: String? = null) =
         CourseEntity(
@@ -268,5 +277,39 @@ class CoursesViewModelTest {
         vm.setLiveEnabled(lsf, true)
         advanceUntilIdle()
         assertEquals(CourseNotificationPrefs.DEFAULT, notificationPrefs.flow.value.prefsFor("4711"))
+    }
+
+    // ---- Learnweb-Zuordnung im Kurs-Detail ------------------------------------
+
+    @Test
+    fun `Kurs mit Learnweb-Kurs bekommt den Einstieg zu den Dateien`() = runTest {
+        courseRepo.coursesFlow.value = listOf(course("c1", "Softwaretechnik (1536)", "Winter 2026/27", lsfCode = "1536"))
+        learnwebCourses.value = listOf(
+            LearnwebCourse(courseId = 42, name = "WiSe 2026/27: 1536 Softwaretechnik", url = "https://lw.example/course/view.php?id=42", syncedAt = 0),
+            LearnwebCourse(courseId = 43, name = "Fachschaft Beispiel", url = "https://lw.example/course/view.php?id=43", syncedAt = 0)
+        )
+        val vm = newVm()
+        vm.state.test {
+            advanceUntilIdle()
+            val s = expectMostRecentItem()
+            assertEquals(42L, s.learnwebCourseFor(s.courses.single())?.courseId)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `Kurs ohne Learnweb-Kurs bekommt keine Zuordnung und nie einen falschen Kurs`() = runTest {
+        courseRepo.coursesFlow.value = listOf(course("c1", "Seminar Datenschutz (1999)", "Winter 2026/27", lsfCode = "1999"))
+        learnwebCourses.value = listOf(
+            LearnwebCourse(courseId = 42, name = "WiSe 2026/27: 1536 Softwaretechnik", url = "u", syncedAt = 0),
+            LearnwebCourse(courseId = 44, name = "SoSe 2026: 1999 Seminar Datenschutz", url = "u", syncedAt = 0)
+        )
+        val vm = newVm()
+        vm.state.test {
+            advanceUntilIdle()
+            val s = expectMostRecentItem()
+            assertNull(s.learnwebCourseFor(s.courses.single()))
+            cancelAndIgnoreRemainingEvents()
+        }
     }
 }

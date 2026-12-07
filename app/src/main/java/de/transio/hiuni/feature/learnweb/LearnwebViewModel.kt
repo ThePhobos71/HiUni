@@ -10,6 +10,8 @@ import de.transio.hiuni.core.common.LoadStatus
 import de.transio.hiuni.feature.learnweb.data.LearnwebAssignment
 import de.transio.hiuni.feature.learnweb.data.LearnwebCourse
 import de.transio.hiuni.feature.learnweb.data.LearnwebRepository
+import de.transio.hiuni.feature.learnweb.files.LearnwebFilesRepository
+import de.transio.hiuni.feature.learnweb.files.LearnwebOfflineSummary
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -42,7 +44,9 @@ data class LearnwebUiState(
      * von „gelesen und leer", damit Empty-State und Status-Pill nicht vor dem Cache
      * mit falschem Inhalt aufblitzen.
      */
-    val isContentLoaded: Boolean = false
+    val isContentLoaded: Boolean = false,
+    /** Offline gespeicherte Learnweb-Dateien je Kurs (nur Kurse mit mindestens einer Datei). */
+    val offlineByCourse: Map<Long, LearnwebOfflineSummary> = emptyMap()
 ) {
     val isRefreshing: Boolean get() = load.isRefreshing
     val errorMessage: String? get() = load.error
@@ -51,7 +55,8 @@ data class LearnwebUiState(
 @HiltViewModel
 class LearnwebViewModel @Inject constructor(
     private val repository: LearnwebRepository,
-    private val casSession: CasSession
+    private val casSession: CasSession,
+    filesRepository: LearnwebFilesRepository
 ) : ViewModel() {
 
     private val _isRefreshing = MutableStateFlow(false)
@@ -62,8 +67,9 @@ class LearnwebViewModel @Inject constructor(
         repository.observeCourses(),
         repository.observeUpcomingAssignments(),
         casSession.state,
-        combine(_isRefreshing, _initialSyncDone, _error) { r, s, e -> Triple(r, s, e) }
-    ) { courses, assignments, casState, statusTriple ->
+        combine(_isRefreshing, _initialSyncDone, _error) { r, s, e -> Triple(r, s, e) },
+        filesRepository.observeOfflineSummaries()
+    ) { courses, assignments, casState, statusTriple, offline ->
         val (refreshing, syncDone, err) = statusTriple
         LearnwebUiState(
             courses = courses,
@@ -71,7 +77,8 @@ class LearnwebViewModel @Inject constructor(
             isAuthenticated = casState is CasState.Authenticated,
             initialSyncDone = syncDone,
             load = LoadStatus(isRefreshing = refreshing, error = err),
-            isContentLoaded = true
+            isContentLoaded = true,
+            offlineByCourse = offline.associateBy { it.courseId }
         )
     }.stateIn(
         viewModelScope,

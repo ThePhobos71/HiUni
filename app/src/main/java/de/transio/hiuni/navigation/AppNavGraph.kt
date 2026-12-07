@@ -32,6 +32,7 @@ import de.transio.hiuni.feature.email.ui.EmailScreen
 import de.transio.hiuni.feature.exams.ui.ExamsScreen
 import de.transio.hiuni.feature.grades.ui.GradesScreen
 import de.transio.hiuni.feature.home.ui.HomeScreen
+import de.transio.hiuni.feature.learnweb.ui.LearnwebFilesScreen
 import de.transio.hiuni.feature.learnweb.ui.LearnwebScreen
 import de.transio.hiuni.feature.mensa.ui.MensaScreen
 import de.transio.hiuni.feature.mensacard.ui.MensaCardScreen
@@ -349,7 +350,10 @@ fun AppNavGraph(
                 }
             )
         ) { entry ->
-            CoursesScreen(initialLsfId = entry.arguments?.getString("lsfId"))
+            CoursesScreen(
+                initialLsfId = entry.arguments?.getString("lsfId"),
+                onOpenLearnwebFiles = { courseId -> navController.navigate(Destination.LearnwebFiles.route(courseId)) }
+            )
         }
         tabComposable(Destination.Bib.route) {
             // Kein Gruppenraum frei? Der Raumfinder sucht Seminarräume und Hörsäle.
@@ -451,8 +455,15 @@ fun AppNavGraph(
         }
         tabComposable(Destination.Learnweb.route) {
             LearnwebScreen(
-                onOpenSettings = { navigate(Destination.Settings) }
+                onOpenSettings = { navigate(Destination.Settings) },
+                onOpenFiles = { courseId -> navController.navigate(Destination.LearnwebFiles.route(courseId)) }
             )
+        }
+        pushComposable(
+            route = Destination.LearnwebFiles.ROUTE_PATTERN,
+            arguments = listOf(navArgument("courseId") { type = NavType.LongType })
+        ) {
+            LearnwebFilesScreen(onBack = { navController.popBackStack() })
         }
         pushComposable(Destination.Search.route) {
             // Spotlight: Tap auf einen Treffer schickt den User in den passenden

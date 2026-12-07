@@ -16,6 +16,9 @@ import de.transio.hiuni.feature.learnweb.data.LearnwebAssignment
 import de.transio.hiuni.feature.learnweb.data.LearnwebAssignmentDao
 import de.transio.hiuni.feature.learnweb.data.LearnwebCourse
 import de.transio.hiuni.feature.learnweb.data.LearnwebCourseDao
+import de.transio.hiuni.feature.learnweb.files.LearnwebFile
+import de.transio.hiuni.feature.learnweb.files.LearnwebFileDao
+import de.transio.hiuni.feature.learnweb.files.LearnwebFileListing
 import de.transio.hiuni.feature.lsf.data.ExamDao
 import de.transio.hiuni.feature.lsf.data.ExamEntity
 import de.transio.hiuni.feature.mensa.data.MealDao
@@ -46,9 +49,11 @@ import de.transio.hiuni.feature.todos.data.TodoEntity
         LearnwebCourse::class,
         LearnwebAssignment::class,
         GradeEntity::class,
-        GradesSummaryEntity::class
+        GradesSummaryEntity::class,
+        LearnwebFile::class,
+        LearnwebFileListing::class
     ],
-    version = 36,
+    version = 37,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -65,6 +70,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun examDao(): ExamDao
     abstract fun learnwebCourseDao(): LearnwebCourseDao
     abstract fun learnwebAssignmentDao(): LearnwebAssignmentDao
+    abstract fun learnwebFileDao(): LearnwebFileDao
     abstract fun gradeDao(): GradeDao
 
     companion object {

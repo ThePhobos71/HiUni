@@ -5,6 +5,7 @@ import de.transio.hiuni.core.notifications.lecture.CourseNotificationPrefs
 import de.transio.hiuni.core.notifications.lecture.prefsFor
 import de.transio.hiuni.feature.courses.data.CourseEntity
 import de.transio.hiuni.feature.grades.data.GradeEntity
+import de.transio.hiuni.feature.learnweb.data.LearnwebCourse
 
 data class CoursesUiState(
     val courses: List<CourseEntity> = emptyList(),
@@ -28,7 +29,9 @@ data class CoursesUiState(
      */
     val isContentLoaded: Boolean = false,
     /** Vom Standard abweichende Mitteilungs-Einstellungen, Kurs-Schlüssel → Einstellungen. */
-    val notificationPrefs: Map<String, CourseNotificationPrefs> = emptyMap()
+    val notificationPrefs: Map<String, CourseNotificationPrefs> = emptyMap(),
+    /** Learnweb-Kurse, nur als Grundlage für [learnwebCourseFor]. */
+    val learnwebCourses: List<LearnwebCourse> = emptyList()
 ) {
     val isRefreshing: Boolean get() = load.isRefreshing
 
@@ -78,6 +81,13 @@ data class CoursesUiState(
      */
     fun effectiveGrade(course: CourseEntity): EffectiveGrade =
         CourseGradeMatcher.effectiveGrade(course, grades)
+
+    /**
+     * Zugeordneter Learnweb-Kurs (siehe [LearnwebCourseLinker]). Null ist normal:
+     * nicht jede LSF-Veranstaltung hat einen Learnweb-Kurs.
+     */
+    fun learnwebCourseFor(course: CourseEntity): LearnwebCourse? =
+        LearnwebCourseLinker.link(course, parentOf(course), learnwebCourses)
 }
 
 /**

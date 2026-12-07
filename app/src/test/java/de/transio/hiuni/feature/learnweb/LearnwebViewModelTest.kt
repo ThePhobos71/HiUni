@@ -33,6 +33,9 @@ class LearnwebViewModelTest {
 
     private val repo = mockk<LearnwebRepository>(relaxed = true)
     private val cas = mockk<CasSession>(relaxed = true)
+    private val files = mockk<de.transio.hiuni.feature.learnweb.files.LearnwebFilesRepository> {
+        every { observeOfflineSummaries() } returns flowOf(emptyList())
+    }
 
     @Before
     fun setUp() {
@@ -51,7 +54,7 @@ class LearnwebViewModelTest {
     @Test
     fun `vor der ersten Room-Emission gilt angemeldet, aber nicht geladen`() = runTest {
         every { repo.observeCourses() } returns MutableSharedFlow()
-        val vm = LearnwebViewModel(repo, cas)
+        val vm = LearnwebViewModel(repo, cas, files)
 
         val job = launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
         assertFalse(vm.state.value.isContentLoaded)
@@ -61,7 +64,7 @@ class LearnwebViewModelTest {
 
     @Test
     fun `nach der ersten Room-Emission ist die Kursliste geladen`() = runTest {
-        val vm = LearnwebViewModel(repo, cas)
+        val vm = LearnwebViewModel(repo, cas, files)
 
         val job = launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
         assertTrue(vm.state.value.isContentLoaded)

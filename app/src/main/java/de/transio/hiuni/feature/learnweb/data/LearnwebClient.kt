@@ -136,6 +136,38 @@ class LearnwebClient @Inject constructor(
         html
     }
 
+    /**
+     * Holt eine Learnweb-Seite (Kursseite, Ordner, Abschnitt) als HTML. Ist die
+     * MoodleSession abgelaufen oder noch nicht da, leitet Moodle auf die
+     * Login-Seite um: dann einmal über CAS anmelden ([fetchDashboardHtml]) und
+     * die Seite erneut holen.
+     */
+    suspend fun fetchPageHtml(url: String): String = withContext(io) {
+        val first = getPage(url)
+        if (first.code in 200..299 && !first.isLoginPage) return@withContext first.html
+        Timber.d("Learnweb fetchPage: keine Sitzung (HTTP ${first.code}), melde an")
+        fetchDashboardHtml()
+        val second = getPage(url)
+        check(second.code in 200..299) { "Learnweb antwortete mit HTTP ${second.code}" }
+        check(!second.isLoginPage) { "Learnweb-Anmeldung fehlgeschlagen" }
+        second.html
+    }
+
+    private class Page(val code: Int, val html: String, val isLoginPage: Boolean)
+
+    private fun getPage(url: String): Page {
+        val resp = httpClient.newCall(Request.Builder().url(url).build()).execute()
+        return resp.use {
+            val html = it.body?.string().orEmpty()
+            val finalPath = it.request.url.encodedPath
+            Page(
+                code = it.code,
+                html = html,
+                isLoginPage = finalPath.contains("/login/") || !looksAuthenticated(html)
+            )
+        }
+    }
+
     private suspend fun fetchDashboardInternal(): Pair<Int, String> = withContext(io) {
         val loginUrl = loginServiceUrl()
         val ticket = casSession.getServiceTicket(loginUrl)

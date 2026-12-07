@@ -70,6 +70,7 @@ import de.transio.hiuni.feature.courses.CoursesViewModel
 import de.transio.hiuni.feature.courses.EffectiveGrade
 import de.transio.hiuni.feature.courses.GradeSource
 import de.transio.hiuni.feature.courses.data.CourseEntity
+import de.transio.hiuni.feature.learnweb.data.LearnwebCourse
 import de.transio.hiuni.feature.courses.semesterProgress
 import de.transio.hiuni.ui.responsive.FullWidthContent
 import de.transio.hiuni.ui.responsive.LocalWindowSizeClass
@@ -78,6 +79,7 @@ import kotlin.math.roundToInt
 @Composable
 fun CoursesScreen(
     initialLsfId: String? = null,
+    onOpenLearnwebFiles: (Long) -> Unit = {},
     viewModel: CoursesViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -99,6 +101,8 @@ fun CoursesScreen(
             course = selected,
             parent = state.parentOf(selected),
             effectiveGrade = state.effectiveGrade(selected),
+            learnwebCourse = state.learnwebCourseFor(selected),
+            onOpenLearnwebFiles = onOpenLearnwebFiles,
             onBack = { viewModel.select(null) },
             onEdit = { viewModel.startEdit(selected) },
             onOpenParent = { parent -> viewModel.select(parent.id) },
@@ -469,6 +473,8 @@ private fun CourseDetail(
     course: CourseEntity,
     parent: CourseEntity?,
     effectiveGrade: EffectiveGrade,
+    learnwebCourse: LearnwebCourse?,
+    onOpenLearnwebFiles: (Long) -> Unit,
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onOpenParent: (CourseEntity) -> Unit,
@@ -524,6 +530,7 @@ private fun CourseDetail(
                 )
                 ProgressCard(course = course, accent = accent.base)
                 GradeStatusCard(course = course, grade = effectiveGrade, accent = accent)
+                LearnwebCard(learnwebCourse = learnwebCourse, accent = accent, onOpen = onOpenLearnwebFiles)
                 NotificationsCard(
                     prefs = notificationPrefs,
                     onLiveChange = onLiveChange,
@@ -715,6 +722,69 @@ private fun GradeStatusCard(course: CourseEntity, grade: EffectiveGrade, accent:
                         color = semantics.onSurfaceMuted
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Einstieg in die Learnweb-Dateien des zugeordneten Learnweb-Kurses. Ohne
+ * Zuordnung eine ruhige Zeile: nicht jede Veranstaltung hat einen Learnweb-Kurs.
+ */
+@Composable
+private fun LearnwebCard(learnwebCourse: LearnwebCourse?, accent: CourseAccent, onOpen: (Long) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val semantics = HiUniColors.semantics
+    val clickable = if (learnwebCourse != null) {
+        Modifier.clickable(
+            onClickLabel = "Learnweb-Dateien öffnen",
+            role = Role.Button,
+            onClick = { onOpen(learnwebCourse.courseId) }
+        )
+    } else Modifier
+    Surface(
+        color = colors.surface,
+        shape = RoundedCornerShape(HiUniRadii.tile),
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(HiUniRadii.tile)).then(clickable)
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "LEARNWEB",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = semantics.onSurfaceMuted
+                )
+                Spacer(Modifier.height(6.dp))
+                if (learnwebCourse != null) {
+                    Text(
+                        text = "Learnweb-Dateien",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface
+                    )
+                    Text(
+                        text = "Folien und Übungsblätter, offline am Kurs",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = semantics.onSurfaceMuted
+                    )
+                } else {
+                    Text(
+                        text = "Kein Learnweb-Kurs zugeordnet",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = semantics.onSurfaceMuted
+                    )
+                }
+            }
+            if (learnwebCourse != null) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = accent.base
+                )
             }
         }
     }

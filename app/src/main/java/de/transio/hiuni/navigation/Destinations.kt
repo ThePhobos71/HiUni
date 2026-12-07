@@ -57,6 +57,12 @@ sealed class Destination(val route: String, val label: String, val icon: ImageVe
         fun route(filmId: String, sessionId: String): String = "movie-detail/$filmId/$sessionId"
     }
 
+    /** Dateien eines Learnweb-Kurses (aus dem Learnweb-Bereich oder dem Kurs-Detail). */
+    object LearnwebFiles {
+        const val ROUTE_PATTERN = "learnweb-files/{courseId}"
+        fun route(courseId: Long): String = "learnweb-files/$courseId"
+    }
+
     object SportDetail {
         const val ROUTE_PATTERN = "sport-detail/{slotId}"
         fun route(slotId: Long): String = "sport-detail/$slotId"

@@ -6,6 +6,10 @@
     <cache-path
         name="ics_export"
         path="ics_export/" />
+    <!-- Learnweb-Dateien (Kursmaterial), nur zum Öffnen in einer anderen App freigegeben. -->
+    <files-path
+        name="learnweb_files"
+        path="learnweb/" />
     <cache-path
         name="cache"
         path="." />
