@@ -79,6 +79,27 @@ class TodoReminderSchedulerTest {
     }
 
     @Test
+    fun `Abhaken entfernt eine schon angezeigte Erinnerung`() {
+        newScheduler().sync(todo(3, LocalDate.of(2026, 10, 28), done = true))
+
+        verify { notificationScheduler.dismissPosted(TodoReminderPlanner.reminderId(3)!!) }
+    }
+
+    @Test
+    fun `Loeschen entfernt eine schon angezeigte Erinnerung`() {
+        newScheduler().cancel(9)
+
+        verify { notificationScheduler.dismissPosted(-1_000_000_009L) }
+    }
+
+    @Test
+    fun `Bearbeiten einer offenen Aufgabe laesst die angezeigte Erinnerung stehen`() {
+        newScheduler().sync(todo(4, LocalDate.of(2026, 10, 26)))
+
+        verify(exactly = 0) { notificationScheduler.dismissPosted(any()) }
+    }
+
+    @Test
     fun `rescheduleAll plant alle offenen Aufgaben mit künftigem Reminder`() = runBlocking {
         coEvery { dao.findOpenWithDueDate() } returns listOf(
             todo(1, LocalDate.of(2026, 10, 27)),

@@ -45,13 +45,25 @@ class NotificationNavTargetTest {
     }
 
     @Test
+    fun `Klausur-, Kurs-, Learnweb- und Termin-Meldungen oeffnen ihren Screen`() {
+        assertEquals(NotificationPresenter.NAV_TARGET_EXAMS, NotificationPresenter.navTargetFor(NotificationKind.EXAM))
+        assertEquals(NotificationPresenter.NAV_TARGET_COURSES, NotificationPresenter.navTargetFor(NotificationKind.COURSE))
+        assertEquals(NotificationPresenter.NAV_TARGET_LEARNWEB, NotificationPresenter.navTargetFor(NotificationKind.LEARNWEB))
+        assertEquals(NotificationPresenter.NAV_TARGET_CALENDAR, NotificationPresenter.navTargetFor(NotificationKind.EVENT))
+    }
+
+    @Test
     fun `alle anderen Kinds öffnen weiterhin das Push-Center`() {
         val ownTargets = setOf(
             NotificationKind.TODO,
             NotificationKind.GRADE,
             NotificationKind.MAIL,
             NotificationKind.BIB,
-            NotificationKind.MENSA
+            NotificationKind.MENSA,
+            NotificationKind.EXAM,
+            NotificationKind.COURSE,
+            NotificationKind.LEARNWEB,
+            NotificationKind.EVENT
         )
         for (kind in NotificationKind.entries - ownTargets) {
             assertEquals(

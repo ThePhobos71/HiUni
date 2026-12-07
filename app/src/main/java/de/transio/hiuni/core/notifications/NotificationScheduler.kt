@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.getSystemService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import de.transio.hiuni.core.notifications.data.NotificationKind
@@ -94,6 +95,15 @@ class NotificationScheduler @Inject constructor(
             alarmManager.cancel(pending)
             pending.cancel()
         }
+    }
+
+    /**
+     * Entfernt eine bereits angezeigte Erinnerung dieser ID (der [NotificationReceiver]
+     * zeigt sie unter `eventId.toInt()`). Für Ziele, die inzwischen erledigt sind.
+     */
+    fun dismissPosted(eventId: Long) {
+        runCatching { NotificationManagerCompat.from(context).cancel(eventId.toInt()) }
+            .onFailure { Timber.w(it, "Erinnerung %d ließ sich nicht entfernen", eventId) }
     }
 
     companion object {

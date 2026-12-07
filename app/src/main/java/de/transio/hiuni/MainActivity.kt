@@ -151,7 +151,12 @@ class MainActivity : FragmentActivity() {
             NotificationPresenter.NAV_TARGET_NOTIFICATIONS_CENTER -> notificationDeepLink.signalOpenCenter()
             NotificationPresenter.NAV_TARGET_TODOS -> notificationDeepLink.signalOpenTodos()
             NotificationPresenter.NAV_TARGET_GRADES -> notificationDeepLink.signalOpenGrades()
-            NotificationPresenter.NAV_TARGET_EMAIL -> notificationDeepLink.signalOpenEmail()
+            NotificationPresenter.NAV_TARGET_EMAIL -> notificationDeepLink.signalOpenEmail(
+                intent.getLongExtra(NotificationPresenter.EXTRA_MAIL_UID, -1L).takeIf { it >= 0L }
+            )
+            NotificationPresenter.NAV_TARGET_EXAMS -> notificationDeepLink.signalOpenExams()
+            NotificationPresenter.NAV_TARGET_COURSES -> notificationDeepLink.signalOpenCourses()
+            NotificationPresenter.NAV_TARGET_LEARNWEB -> notificationDeepLink.signalOpenLearnweb()
             NotificationPresenter.NAV_TARGET_BIB -> notificationDeepLink.signalOpenBib()
             NotificationPresenter.NAV_TARGET_MENSA -> notificationDeepLink.signalOpenMensa()
             NotificationPresenter.NAV_TARGET_CALENDAR -> notificationDeepLink.signalOpenCalendar()
@@ -159,6 +164,7 @@ class MainActivity : FragmentActivity() {
             else -> return
         }
         intent.removeExtra(NotificationPresenter.EXTRA_NAV_TARGET)
+        intent.removeExtra(NotificationPresenter.EXTRA_MAIL_UID)
     }
 
     private fun handleNfcIntent(intent: Intent, unsolicited: Boolean): Boolean {

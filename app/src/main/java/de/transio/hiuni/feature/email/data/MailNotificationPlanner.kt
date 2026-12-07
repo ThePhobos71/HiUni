@@ -1,0 +1,100 @@
+package de.transio.hiuni.feature.email.data
+
+import de.transio.hiuni.core.notifications.NotificationActionPlanner
+import de.transio.hiuni.core.notifications.NotificationActionSpec
+import java.time.Instant
+
+/** Was die Mitteilung über eine neue Mail wissen muss (Ausschnitt aus [EmailEntity]). */
+data class MailNotice(
+    val uid: Long,
+    val fromName: String?,
+    val fromAddress: String,
+    val subject: String,
+    val receivedAt: Instant
+)
+
+/** Eine zu zeigende Mitteilung für genau eine Mail. */
+data class MailPost(
+    val uid: Long,
+    val systemId: Int,
+    val title: String,
+    val body: String,
+    val refKey: String,
+    val actions: List<NotificationActionSpec>
+)
+
+/**
+ * Reine Entscheidungslogik der „Neue E-Mail"-Mitteilungen: je Mail eine eigene
+ * Mitteilung mit stabiler ID aus der IMAP-UID, gebündelt unter einer Zusammenfassung.
+ *
+ * Stabile ID heißt: dieselbe Mail landet nach erneutem Sync oder App-Neustart unter
+ * derselben ID und ersetzt sich höchstens selbst, und das Aufräumen findet sie wieder.
+ */
+object MailNotificationPlanner {
+
+    /**
+     * ID der Gruppen-Zusammenfassung. Die alte Sammel-Mitteilung lag ebenfalls auf
+     * `-2`, eine nach dem Update noch stehende alte Meldung wird damit beim ersten
+     * Aufräumen mit entfernt.
+     */
+    const val SUMMARY_ID = -2
+
+    /** Gruppenschlüssel, unter dem Android die Einzelmeldungen bündelt. */
+    const val GROUP_KEY = "de.transio.hiuni.mail.new"
+
+    /** Obergrenze je Sync, damit ein Schwall nach langer Offline-Zeit nicht flutet. */
+    const val MAX_INDIVIDUAL = 8
+
+    /**
+     * Freier Bereich: Bib endet bei -768 Mio., Vorlesungs-Erinnerungen bei knapp
+     * -800 Mio., Aufgaben beginnen bei -1 Mrd., Noten/Kurse liegen oberhalb von -470 Mio.
+     */
+    private const val ID_BASE = -800_000_000
+    private const val ID_SPAN = 150_000_000L
+
+    private const val REF_PREFIX = "email_uid:"
+
+    fun systemIdFor(uid: Long): Int = ID_BASE - Math.floorMod(uid, ID_SPAN).toInt()
+
+    fun isMailId(id: Int): Boolean = id <= ID_BASE && id > ID_BASE - ID_SPAN
+
+    fun refKeyFor(uid: Long): String = "$REF_PREFIX$uid"
+
+    fun uidFromRefKey(refKey: String?): Long? =
+        refKey?.takeIf { it.startsWith(REF_PREFIX) }?.removePrefix(REF_PREFIX)?.toLongOrNull()
+
+    /**
+     * Mitteilungen für die beim Sync neu eingetroffenen, ungelesenen Mails, die
+     * neuesten zuerst, höchstens [MAX_INDIVIDUAL]. Aktionen wie bisher nur ohne
+     * Mail-Sperre (siehe [NotificationActionPlanner.mailActions]).
+     */
+    fun posts(freshUnread: List<MailNotice>, mailLockEnabled: Boolean): List<MailPost> =
+        freshUnread
+            .sortedWith(compareByDescending<MailNotice> { it.receivedAt }.thenByDescending { it.uid })
+            .take(MAX_INDIVIDUAL)
+            .map { mail ->
+                MailPost(
+                    uid = mail.uid,
+                    systemId = systemIdFor(mail.uid),
+                    title = mail.fromName?.takeIf { it.isNotBlank() } ?: mail.fromAddress,
+                    body = mail.subject.takeIf { it.isNotBlank() } ?: "(kein Betreff)",
+                    refKey = refKeyFor(mail.uid),
+                    actions = NotificationActionPlanner.mailActions(listOf(mail.uid), mailLockEnabled)
+                )
+            }
+
+    /**
+     * Welche der gerade angezeigten Mitteilungen ([activeIds], alle IDs der App) weg
+     * müssen: Mail-Meldungen, deren UID nicht mehr in [keepUids] steht (gelesen,
+     * archiviert, gelöscht, vom Server verschwunden), und die Zusammenfassung, sobald
+     * keine Mail-Meldung mehr übrig bleibt. Fremde IDs bleiben unberührt.
+     */
+    fun idsToCancel(activeIds: Set<Int>, keepUids: Set<Long>): Set<Int> {
+        val keepIds = keepUids.mapTo(HashSet()) { systemIdFor(it) }
+        val mailIds = activeIds.filter { isMailId(it) }
+        val cancel = mailIds.filterTo(HashSet()) { it !in keepIds }
+        val remaining = mailIds.size - cancel.size
+        if (remaining == 0 && SUMMARY_ID in activeIds) cancel += SUMMARY_ID
+        return cancel
+    }
+}

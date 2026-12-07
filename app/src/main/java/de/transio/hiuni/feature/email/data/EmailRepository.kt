@@ -12,7 +12,6 @@ import de.transio.hiuni.core.common.AppResult
 import de.transio.hiuni.core.common.runCatchingApp
 import de.transio.hiuni.core.datastore.SettingsDataStore
 import de.transio.hiuni.core.notifications.data.NotificationKind
-import de.transio.hiuni.core.notifications.NotificationActionPlanner
 import de.transio.hiuni.core.notifications.NotificationPresenter
 import de.transio.hiuni.di.ApplicationScope
 import de.transio.hiuni.di.IoDispatcher
@@ -129,12 +128,8 @@ class EmailRepositoryImpl @Inject constructor(
         const val PREFETCH_LIMIT = 20
         const val SENT_FETCH_LIMIT = 100
 
-        /**
-         * Feste OS-Notification-ID für „Neue E-Mail". Kleine negative IDs sind frei
-         * (-1 = Test-Benachrichtigung), Kalender/Klausuren sind positiv, Noten,
-         * Kurse und Aufgaben liegen weit im negativen Millionenbereich.
-         */
-        const val MAIL_NOTIFICATION_ID = -2
+        const val SUMMARY_TITLE = "Neue E-Mails"
+        const val SUMMARY_TEXT = "Zum Posteingang tippen"
     }
 
     /**
@@ -297,6 +292,24 @@ class EmailRepositoryImpl @Inject constructor(
         val email = dao.findByRowId(rowId)
         dao.setRead(rowId, read)
         if (email != null) syncFlagToServer(email, MailFlag.SEEN, read)
+        if (read) reconcileMailNotifications()
+    }
+
+    /**
+     * Räumt angezeigte „Neue E-Mail"-Mitteilungen ab: stehen bleiben nur Meldungen
+     * für Mails, die lokal ungelesen im Posteingang liegen und die der Server beim
+     * letzten Abgleich nicht als gelesen gemeldet hat ([serverReadUids]). Fällt die
+     * letzte Einzelmeldung weg, geht auch die Zusammenfassung. Wirft nie.
+     */
+    private suspend fun reconcileMailNotifications(serverReadUids: Set<Long> = emptySet()) {
+        runCatching {
+            val active = presenter.activeNotificationIds()
+            if (active.none { MailNotificationPlanner.isMailId(it) || it == MailNotificationPlanner.SUMMARY_ID }) {
+                return@runCatching
+            }
+            val keep = dao.unreadInboxUids(EmailEntity.FOLDER_INBOX).toSet() - serverReadUids
+            MailNotificationPlanner.idsToCancel(active, keep).forEach(presenter::dismiss)
+        }.onFailure { Timber.w(it, "Mail-Mitteilungen ließen sich nicht abräumen") }
     }
 
     override suspend fun findInboxMail(uid: Long): EmailEntity? =
@@ -416,38 +429,52 @@ class EmailRepositoryImpl @Inject constructor(
         runCatching { syncSent() }.onFailure { Timber.w(it, "Sent-Sync fehlgeschlagen") }
         settings.setLastEmailSyncEpoch(System.currentTimeMillis())
 
+        // Mitteilungen für inzwischen gelesene, verschwundene oder auf dem Server (z.B.
+        // im Webmail) gelesene Mails abräumen. Der lokale Gelesen-Status bleibt dabei
+        // unangetastet, siehe oben. Läuft VOR dem Posten neuer Meldungen: das System
+        // listet frisch gepostete Mitteilungen nicht sofort als aktiv, eine gerade
+        // gepostete Zusammenfassung sähe sonst kinderlos aus und würde entfernt.
+        val serverReadUids = mapped.filter { it.isRead && it.uid in existingByUid }.mapTo(HashSet()) { it.uid }
+        reconcileMailNotifications(serverReadUids)
+
         // Benachrichtigung nur ab dem zweiten Sync: der initiale Inbox-Pull nach
         // Install/Login ist kein "Neue Mail ist da"-Ereignis. Außerdem nur ungelesene
         // zählen: gelesene Server-Status (z.B. parallel im Webmail markiert) sollten
         // den User nicht benachrichtigen.
         //
-        // Über den NotificationPresenter, nicht nur ins Push-Center-Log: vorher landete
-        // eine neue Mail ausschließlich still im Mitteilungs-Center, es gab nie eine
-        // System-Benachrichtigung. Der Presenter loggt zusätzlich ins Center und
-        // respektiert die Kategorie „Mails" in den Einstellungen. Feste systemId: eine
-        // neue Meldung ersetzt die vorige, statt sich zu stapeln.
-        val freshUnreadUids = toInsert.filter { !it.isRead }.map { it.uid }
-        val freshUnread = freshUnreadUids.size
-        if (existingByUid.isNotEmpty() && freshUnread > 0) {
-            val title = if (freshUnread == 1) "Neue E-Mail" else "$freshUnread neue E-Mails"
-            val body = toInsert.firstOrNull { !it.isRead }?.let { mail ->
-                val from = mail.fromName?.takeIf { it.isNotBlank() } ?: mail.fromAddress
-                "$from · ${mail.subject}"
-            }
-            // Aktions-Buttons („Als gelesen"/„Archivieren" bzw. „Alle als gelesen"),
-            // adressiert per IMAP-UID. Bei aktiver Mail-Sperre keine Buttons, siehe
-            // NotificationActionPlanner.mailActions. Lässt sich die Einstellung nicht
-            // lesen, gilt die Sperre als aktiv.
+        // Je Mail eine eigene Mitteilung mit stabiler ID aus der UID (siehe
+        // MailNotificationPlanner), gebündelt unter einer Zusammenfassung. Ein Tipp
+        // öffnet genau diese Mail. Doppelte gibt es nicht: gemeldet wird nur, was
+        // gerade neu in die Datenbank kam. Der Presenter loggt zusätzlich ins Center
+        // und respektiert die Kategorie „Mails" in den Einstellungen.
+        val freshUnread = toInsert.filter { !it.isRead }
+        if (existingByUid.isNotEmpty() && freshUnread.isNotEmpty()) {
+            // Aktions-Buttons nur ohne Mail-Sperre, siehe NotificationActionPlanner.mailActions.
+            // Lässt sich die Einstellung nicht lesen, gilt die Sperre als aktiv.
             val mailLockEnabled = runCatching { settings.mailRequiresBiometric.first() }.getOrDefault(true)
-            val actions = NotificationActionPlanner.mailActions(freshUnreadUids, mailLockEnabled)
+            val posts = MailNotificationPlanner.posts(
+                freshUnread.map { MailNotice(it.uid, it.fromName, it.fromAddress, it.subject, it.receivedAt) },
+                mailLockEnabled
+            )
             runCatching {
-                presenter.present(
+                for (post in posts) {
+                    presenter.present(
+                        kind = NotificationKind.MAIL,
+                        title = post.title,
+                        body = post.body,
+                        refKey = post.refKey,
+                        systemId = post.systemId,
+                        actions = post.actions,
+                        group = MailNotificationPlanner.GROUP_KEY,
+                        mailUid = post.uid
+                    )
+                }
+                presenter.presentGroupSummary(
                     kind = NotificationKind.MAIL,
-                    title = title,
-                    body = body,
-                    refKey = "email_inbox_sync",
-                    systemId = MAIL_NOTIFICATION_ID,
-                    actions = actions
+                    title = SUMMARY_TITLE,
+                    text = SUMMARY_TEXT,
+                    systemId = MailNotificationPlanner.SUMMARY_ID,
+                    group = MailNotificationPlanner.GROUP_KEY
                 )
             }.onFailure { Timber.w(it, "Neue-Mail-Benachrichtigung fehlgeschlagen") }
         }
@@ -565,6 +592,7 @@ class EmailRepositoryImpl @Inject constructor(
         if (localOnly) {
             dao.setHiddenLocally(email.rowId, true)
             Timber.i("deleteEmail (local-only) rowId=${email.rowId} uid=${email.uid} folder=${email.folder}")
+            reconcileMailNotifications()
             return@runCatchingApp
         }
         // Reihenfolge ist wichtig: erst Server, dann lokal. Wenn der Server-Call
@@ -575,6 +603,7 @@ class EmailRepositoryImpl @Inject constructor(
         imap.deleteByUid(uid = email.uid, folderName = serverFolder)
         dao.deleteByRowId(email.rowId)
         Timber.i("deleteEmail rowId=${email.rowId} uid=${email.uid} folder=${email.folder} done")
+        reconcileMailNotifications()
     }
 
     override suspend fun archiveEmail(email: EmailEntity): AppResult<Unit> = runCatchingApp {
@@ -593,6 +622,7 @@ class EmailRepositoryImpl @Inject constructor(
         // ist der lokale Marker die einzige Quelle für "diese Mail ist archiviert".
         dao.markFolderByRowId(email.rowId, EmailEntity.FOLDER_ARCHIVE)
         Timber.i("archiveEmail rowId=${email.rowId} uid=${email.uid} ${email.folder} -> $archive done")
+        reconcileMailNotifications()
     }
 }
 

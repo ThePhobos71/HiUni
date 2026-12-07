@@ -50,6 +50,8 @@ class TodoReminderScheduler @Inject constructor(
     fun sync(todo: TodoEntity): Boolean {
         val id = TodoReminderPlanner.reminderId(todo.id) ?: return false
         scheduler.cancel(id)
+        // Abgehakt: eine schon angezeigte Erinnerung ist erledigt und verschwindet.
+        if (todo.isDone) scheduler.dismissPosted(id)
         val clock = currentClock()
         val triggerAt = TodoReminderPlanner.triggerAt(todo, clock.instant(), clock.zone) ?: return false
         scheduler.schedule(
@@ -62,10 +64,11 @@ class TodoReminderScheduler @Inject constructor(
         return true
     }
 
-    /** Entfernt den Alarm einer Aufgabe (z.B. vor dem Löschen). */
+    /** Entfernt den Alarm und eine schon angezeigte Erinnerung einer Aufgabe (z.B. vor dem Löschen). */
     fun cancel(todoId: Long) {
         val id = TodoReminderPlanner.reminderId(todoId) ?: return
         scheduler.cancel(id)
+        scheduler.dismissPosted(id)
     }
 
     /**

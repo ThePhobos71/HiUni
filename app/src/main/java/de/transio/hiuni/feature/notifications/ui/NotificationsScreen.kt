@@ -166,7 +166,10 @@ fun NotificationsScreen(
                                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                             }
                                             viewModel.markRead(entry.id)
-                                            deepLinkDestinationFor(entry.kind)?.let(onOpenRef)
+                                            deepLinkDestinationFor(entry.kind)?.let { destination ->
+                                                viewModel.prepareOpen(entry)
+                                                onOpenRef(destination)
+                                            }
                                         },
                                         onDismiss = {
                                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -509,10 +512,9 @@ private fun kindStyling(
  * `null` = noch kein passendes Feature vorhanden (z.B. Klausurplan), Tap
  * markiert dann nur als gelesen.
  *
- * Bewusst grob nach Kind statt feingranular pro `refKey` — Calendar/Bib/Email
- * haben (noch) keine Detail-Routen für einzelne Items, und der Hub-Sprung
- * zum Feature-Screen reicht im Alltag. Falls später z.B. ein bestimmter
- * Mail-UID anspringen soll, hier den refKey-Switch ergänzen.
+ * Bewusst grob nach Kind statt feingranular pro `refKey`: Calendar/Bib haben
+ * (noch) keine Detail-Routen für einzelne Items. Mail-Einträge mit UID öffnen
+ * zusätzlich genau ihre Mail (siehe [NotificationsViewModel.prepareOpen]).
  */
 private fun deepLinkDestinationFor(kind: NotificationKind): Destination? = when (kind) {
     NotificationKind.EVENT -> Destination.Calendar

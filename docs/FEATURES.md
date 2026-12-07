@@ -153,6 +153,7 @@ LSF / Stud.IP hängen hinter CAS-SSO. **Status:** CAS-SSO ist inzwischen impleme
 | Löschen | ✅ | `EmailViewModel.deleteEmail` → IMAP-Delete + lokaler Prune |
 | Anhänge öffnen via FileProvider | ✅ | `EmailAttachment` + `openAttachment`; zusätzlich `IcsParser` für Kalender-Anhänge |
 | Avatar-Initialen pro Absender | ✅ | `EmailEntity.initials`, gerendert in der Listen-Row |
+| Mitteilung je neue Mail | ✅ | `MailNotificationPlanner` (rein, JVM-getestet): ab dem zweiten Sync je neue ungelesene Mail eine Mitteilung (Titel Absender, Text Betreff), stabile ID aus der IMAP-UID (−800.000.000 bis −949.999.999), gebündelt unter einer Zusammenfassung (ID −2), höchstens 8 je Sync. Tipp (auch auf den Push-Center-Eintrag, `refKey` `email_uid:<uid>`) öffnet genau diese Mail über `PendingSearchSelection.InboxMail`, erst nach dem Entsperren der Mail-Sperre; fehlt die Mail, Hinweis „Diese Mail liegt nicht mehr im Posteingang“. Aufräumen (`reconcileMailNotifications`) nach Sync, Lesen, Archivieren, Löschen: es bleiben nur Meldungen lokal ungelesener Posteingangs-Mails, die der Server nicht als gelesen meldet. Aktionen „Als gelesen“/„Archivieren“ nur ohne Mail-Sperre |
 
 ### Aufgaben (Todos)
 
@@ -163,7 +164,7 @@ Eigenes Feature, parallel zu Calendar. Pattern wie Recipe A.
 | Neue Aufgaben hinzufügen + Abhaken | ✅ | `TodoEntity` + `TodoDao` + `TodosRepository`, UI `TodosScreen`/`AddEditTodoSheet` |
 | Fälligkeitsdaten farbcodiert (heute=rot, bald=gelb) | ✅ | `TodoFormatting.kt` aus `dueDate` vs. `now()` |
 | Kursverknüpfung | ✅ | `TodoEntity.courseId` (indiziert), Kurs-Chip in der Row |
-| Push bei Fälligkeit | ✅ | `TodoReminderScheduler` + `TodoReminderPlanner`: Erinnerung am Fälligkeitstag um 09:00 (Kind `TODO`, eigene Kategorie/Channel „Aufgaben"), gekoppelt im `TodosRepositoryImpl` (Anlegen/Bearbeiten/Wieder-Öffnen plant, Abhaken/Löschen cancelt), Re-Scheduling beim App-Start und nach Reboot/App-Update/Zonenwechsel (`ReminderRestorer`); Tap öffnet den Aufgaben-Screen. Buttons in der Notification (`NotificationActionReceiver`): „Erledigt“ hakt über `TodosRepository.setDone` ab, „Später“ zeigt die Erinnerung nach 1 h erneut (eigener Snooze-Alarm, geht bei Reboot verloren) |
+| Push bei Fälligkeit | ✅ | `TodoReminderScheduler` + `TodoReminderPlanner`: Erinnerung am Fälligkeitstag um 09:00 (Kind `TODO`, eigene Kategorie/Channel „Aufgaben"), gekoppelt im `TodosRepositoryImpl` (Anlegen/Bearbeiten/Wieder-Öffnen plant, Abhaken/Löschen cancelt), Re-Scheduling beim App-Start und nach Reboot/App-Update/Zonenwechsel (`ReminderRestorer`); Tap öffnet den Aufgaben-Screen. Abhaken oder Löschen in der App entfernt auch eine schon angezeigte Erinnerung (`NotificationScheduler.dismissPosted`). Buttons in der Notification (`NotificationActionReceiver`): „Erledigt“ hakt über `TodosRepository.setDone` ab, „Später“ zeigt die Erinnerung nach 1 h erneut (eigener Snooze-Alarm, geht bei Reboot verloren) |
 
 ### Uni Kino
 
@@ -219,6 +220,7 @@ Ohne Backend funktional als „eigene Gruppen lokal verwalten". **Noch komplett 
 | Ungelesen-Dot + „Alle gelesen"-Button | ✅ | `isRead`-Spalte + `observeUnreadCount()`; Home-Bell zeigt Badge, „Alle gelesen" als Top-Bar-Action |
 | Typ-Icons farbig (Klausur, Note, Mail, Mensa, Kino, Sport, Bib, System) | ✅ | `NotificationKind`-Enum + `kindStyling(...)` mappt auf `HiUniSemanticColors` (red/green/amber/purple/primary/muted) und Outlined-Icon |
 | Auto-Prune älter als 30 Tage | ✅ | `NotificationsViewModel.init` ruft `repository.prune(...)` beim Öffnen |
+| Tipp auf die OS-Mitteilung führt zum Inhalt | ✅ | `NotificationPresenter.navTargetFor`: Aufgaben, Noten, Mail (die Mail selbst), Bib, Mensa, Klausuren, Kurse, Learnweb, Termine (Kalender); nur Sport, Kino und System öffnen das Push-Center |
 
 ### Hochschulsport
 

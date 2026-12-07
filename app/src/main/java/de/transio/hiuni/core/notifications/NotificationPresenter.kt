@@ -41,6 +41,10 @@ class NotificationPresenter @Inject constructor(
     /**
      * @param actions optionale Aktions-Buttons (siehe [NotificationActionPlanner]).
      *   Jeder Button schickt einen Broadcast an den [NotificationActionReceiver].
+     * @param group optionaler Gruppenschlüssel; Android bündelt Meldungen derselben
+     *   Gruppe unter einer Zusammenfassung ([presentGroupSummary]).
+     * @param mailUid IMAP-UID einer Posteingangs-Mail: ein Tipp öffnet dann genau
+     *   diese Mail statt nur das Postfach.
      */
     suspend fun present(
         kind: NotificationKind,
@@ -48,7 +52,9 @@ class NotificationPresenter @Inject constructor(
         body: String? = null,
         refKey: String? = null,
         systemId: Int,
-        actions: List<NotificationActionSpec> = emptyList()
+        actions: List<NotificationActionSpec> = emptyList(),
+        group: String? = null,
+        mailUid: Long? = null
     ) {
         // 0) In-App-Kategorie-Gate: eine vom Nutzer ausgeschaltete Kategorie
         //    unterdrückt ALLES (weder OS-Notification noch Push-Center-Eintrag).
@@ -80,10 +86,53 @@ class NotificationPresenter @Inject constructor(
             .setContentText(body ?: context.getString(R.string.notification_event_body))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
-            .setContentIntent(contentIntent(kind, systemId))
+            .setContentIntent(contentIntent(kind, systemId, mailUid))
+        if (group != null) builder.setGroup(group)
         actions.forEach { builder.addAction(buildAction(it, systemId)) }
 
         NotificationManagerCompat.from(context).notify(systemId, builder.build())
+    }
+
+    /**
+     * Zusammenfassung einer Gruppe von Einzelmeldungen (z.B. mehrere neue Mails).
+     * Landet nicht im Push-Center, dort stehen die Einzelmeldungen. Ein Tipp öffnet
+     * das Ziel der Kategorie. Respektiert Kategorie-Schalter und Permission.
+     */
+    suspend fun presentGroupSummary(kind: NotificationKind, title: String, text: String, systemId: Int, group: String) {
+        if (!settingsStore.isEnabled(kind) || !canPostNotifications()) return
+        val notification = NotificationCompat.Builder(context, NotificationCategory.channelIdFor(kind))
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .setGroup(group)
+            .setGroupSummary(true)
+            // Ton/Vibration kommen von den Einzelmeldungen, die Zusammenfassung bleibt still.
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            .setContentIntent(contentIntent(kind, systemId, null))
+            .build()
+        NotificationManagerCompat.from(context).notify(systemId, notification)
+    }
+
+    /** Entfernt eine angezeigte OS-Mitteilung (no-op, wenn sie nicht steht). */
+    fun dismiss(systemId: Int) {
+        runCatching { NotificationManagerCompat.from(context).cancel(systemId) }
+            .onFailure { Timber.w(it, "Mitteilung %d ließ sich nicht entfernen", systemId) }
+    }
+
+    /**
+     * IDs der gerade angezeigten OS-Mitteilungen dieser App (ohne Tag). Leer, wenn
+     * das System sie nicht liefert.
+     */
+    fun activeNotificationIds(): Set<Int> = runCatching {
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        manager?.activeNotifications.orEmpty()
+            .filter { it.tag == null }
+            .mapTo(HashSet()) { it.id }
+    }.getOrElse {
+        Timber.w(it, "Aktive Mitteilungen nicht lesbar")
+        emptySet()
     }
 
     /**
@@ -111,7 +160,7 @@ class NotificationPresenter @Inject constructor(
             .setContentText(text)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
-            .setContentIntent(contentIntent(kind, systemId))
+            .setContentIntent(contentIntent(kind, systemId, null))
             .build()
         NotificationManagerCompat.from(context).notify(systemId, notification)
     }
@@ -123,13 +172,14 @@ class NotificationPresenter @Inject constructor(
                 Manifest.permission.POST_NOTIFICATIONS
             ) == PackageManager.PERMISSION_GRANTED
 
-    private fun contentIntent(kind: NotificationKind, systemId: Int): PendingIntent {
+    private fun contentIntent(kind: NotificationKind, systemId: Int, mailUid: Long?): PendingIntent {
         val launchIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             // Signal an MainActivity: nach Start direkt zum passenden Ziel
             // navigieren (Push-Center bzw. Aufgaben). Ohne diesen Extra landet
             // der User bloß auf Home.
             putExtra(EXTRA_NAV_TARGET, navTargetFor(kind))
+            if (mailUid != null) putExtra(EXTRA_MAIL_UID, mailUid)
         }
         return PendingIntent.getActivity(
             context,
@@ -191,6 +241,12 @@ class NotificationPresenter @Inject constructor(
         const val NAV_TARGET_EMAIL = "email"
         const val NAV_TARGET_BIB = "bib"
         const val NAV_TARGET_MENSA = "mensa"
+        const val NAV_TARGET_EXAMS = "exams"
+        const val NAV_TARGET_COURSES = "courses"
+        const val NAV_TARGET_LEARNWEB = "learnweb"
+
+        /** IMAP-UID der Mail, die ein Tipp auf eine Neue-Mail-Meldung öffnen soll. */
+        const val EXTRA_MAIL_UID = "hiuni_mail_uid"
         /** Ziel der Laufende-Vorlesung-Mitteilung (kein [NotificationKind], eigener Notifier). */
         const val NAV_TARGET_CALENDAR = "calendar"
         /** Ziel der Mitteilung „HiUni X.Y.Z verfügbar" (kein [NotificationKind], eigener Notifier). */
@@ -199,9 +255,11 @@ class NotificationPresenter @Inject constructor(
         /**
          * Ziel beim Tap auf die OS-Notification. Aufgaben-Erinnerungen öffnen
          * direkt den Aufgaben-Screen (dort wird abgehakt), Neue-Note-Meldungen den
-         * Noten-Screen, Neue-Mail-Meldungen das Postfach, Frei-Meldungen eines
-         * Lieblings-Gruppenraums den Bib-Screen (dort wird gebucht), Lieblingsgericht-
-         * Meldungen den Mensa-Tab, alles andere das Push-Center.
+         * Noten-Screen, Neue-Mail-Meldungen das Postfach (mit [EXTRA_MAIL_UID] direkt
+         * die Mail), Frei-Meldungen eines Lieblings-Gruppenraums den Bib-Screen (dort
+         * wird gebucht), Lieblingsgericht-Meldungen den Mensa-Tab, Klausur-, Kurs- und
+         * Learnweb-Meldungen ihren Screen, Termin-Erinnerungen den Kalender. Sport,
+         * Kino und System führen ins Push-Center.
          */
         fun navTargetFor(kind: NotificationKind): String = when (kind) {
             NotificationKind.TODO -> NAV_TARGET_TODOS
@@ -209,7 +267,13 @@ class NotificationPresenter @Inject constructor(
             NotificationKind.MAIL -> NAV_TARGET_EMAIL
             NotificationKind.BIB -> NAV_TARGET_BIB
             NotificationKind.MENSA -> NAV_TARGET_MENSA
-            else -> NAV_TARGET_NOTIFICATIONS_CENTER
+            NotificationKind.EXAM -> NAV_TARGET_EXAMS
+            NotificationKind.COURSE -> NAV_TARGET_COURSES
+            NotificationKind.LEARNWEB -> NAV_TARGET_LEARNWEB
+            NotificationKind.EVENT -> NAV_TARGET_CALENDAR
+            NotificationKind.SPORT,
+            NotificationKind.MOVIE,
+            NotificationKind.SYSTEM -> NAV_TARGET_NOTIFICATIONS_CENTER
         }
     }
 }

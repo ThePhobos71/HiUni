@@ -134,7 +134,10 @@ internal class NfcNavViewModel @Inject constructor(
     val openCalendar: Flow<Unit> = merge(widgetDeepLink.openCalendar, notificationDeepLink.openCalendar)
     val openMensa: Flow<Unit> = merge(widgetDeepLink.openMensa, notificationDeepLink.openMensa)
     val openCalendarWeek: Flow<Unit> = widgetDeepLink.openCalendarWeek
-    val openExams: Flow<Unit> = widgetDeepLink.openExams
+    // Klausuren auch per Tap auf eine Klausur-Mitteilung.
+    val openExams: Flow<Unit> = merge(widgetDeepLink.openExams, notificationDeepLink.openExams)
+    val openCourses: Flow<Unit> = notificationDeepLink.openCourses
+    val openLearnweb: Flow<Unit> = notificationDeepLink.openLearnweb
     val openAppUpdates: Flow<Unit> = notificationDeepLink.openAppUpdates
 }
 
@@ -206,6 +209,8 @@ fun AppNavGraph(
     LaunchedEffect(Unit) {
         nfcNav.openEmail.collect {
             // Tap auf eine Neue-Mail-Meldung → Postfach (Biometrie-Gate greift dort wie gewohnt).
+            // Die Mail selbst hat der Controller schon vorgemerkt, das EmailViewModel
+            // öffnet sie nach dem Entsperren.
             navController.navigate(Destination.Email.route) {
                 popUpTo(navController.graph.startDestinationId) { saveState = true }
                 launchSingleTop = true
@@ -242,8 +247,28 @@ fun AppNavGraph(
         }
     }
     LaunchedEffect(Unit) {
+        nfcNav.openCourses.collect {
+            // Tap auf eine Kurs-Mitteilung → Kurse-Tab.
+            navController.navigate(Destination.Courses.route) {
+                popUpTo(navController.graph.startDestinationId) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
+    LaunchedEffect(Unit) {
+        nfcNav.openLearnweb.collect {
+            // Tap auf eine Learnweb-Mitteilung → Learnweb-Tab.
+            navController.navigate(Destination.Learnweb.route) {
+                popUpTo(navController.graph.startDestinationId) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
+    LaunchedEffect(Unit) {
         nfcNav.openExams.collect {
-            // Widget-Tap → Klausur-Screen.
+            // Widget- oder Mitteilungs-Tap → Klausur-Screen.
             navController.navigate(Destination.Exams.route) {
                 popUpTo(navController.graph.startDestinationId) { saveState = true }
                 launchSingleTop = true

@@ -12,14 +12,21 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Ein in der Spotlight-Suche angetippter Treffer, den der Ziel-Tab beim Öffnen
- * selbst aufklappen soll (Mail-Detail, Kurs-Detail, Mensa-Detail-Sheet, …).
+ * Ein in der Spotlight-Suche (oder in einer Mitteilung) angetippter Treffer, den der
+ * Ziel-Tab beim Öffnen selbst aufklappen soll (Mail-Detail, Kurs-Detail, Mensa-Detail-Sheet, …).
  *
  * Nur Typen, deren Ziel-Screen kein eigenes Detail-Routing hat, landen hier. Sport
  * hat eine echte Detail-Route, Learnweb öffnet direkt die Moodle-Seite im Browser.
  */
 sealed interface PendingSearchSelection {
     data class Email(val email: EmailEntity) : PendingSearchSelection
+
+    /**
+     * Posteingangs-Mail per IMAP-UID, aus dem Tipp auf eine Neue-Mail-Mitteilung oder
+     * ihren Push-Center-Eintrag. Die UID steht schon beim Sync fest, die Zeile wird
+     * erst beim Öffnen frisch nachgeschlagen (sie kann inzwischen weg sein).
+     */
+    data class InboxMail(val uid: Long) : PendingSearchSelection
     data class CalendarEvent(val event: CustomEventEntity) : PendingSearchSelection
     data class Course(val course: CourseEntity) : PendingSearchSelection
     data class Exam(val exam: ExamEntity) : PendingSearchSelection

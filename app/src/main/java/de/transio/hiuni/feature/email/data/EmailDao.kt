@@ -45,6 +45,10 @@ interface EmailDao {
     @Query("SELECT uid FROM emails WHERE folder = :folder")
     suspend fun knownUids(folder: String): List<Long>
 
+    /** UIDs ungelesener, nicht ausgeblendeter Mails: nur deren Mitteilungen dürfen stehen bleiben. */
+    @Query("SELECT uid FROM emails WHERE folder = :folder AND isRead = 0 AND isHiddenLocally = 0")
+    suspend fun unreadInboxUids(folder: String): List<Long>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(emails: List<EmailEntity>)
 

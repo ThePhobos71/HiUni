@@ -4,6 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import de.transio.hiuni.core.notifications.data.NotificationCategory
+import de.transio.hiuni.core.notifications.data.NotificationKind
+import de.transio.hiuni.core.notifications.data.NotificationLogEntity
+import de.transio.hiuni.core.search.PendingSearchSelection
+import de.transio.hiuni.core.search.SearchSelectionHolder
+import de.transio.hiuni.feature.email.data.MailNotificationPlanner
 import de.transio.hiuni.core.notifications.data.NotificationLogRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,7 +23,8 @@ import javax.inject.Inject
 
 @HiltViewModel
 class NotificationsViewModel @Inject constructor(
-    private val repository: NotificationLogRepository
+    private val repository: NotificationLogRepository,
+    private val searchSelection: SearchSelectionHolder
 ) : ViewModel() {
 
     private val _isRefreshing = MutableStateFlow(false)
@@ -62,6 +68,18 @@ class NotificationsViewModel @Inject constructor(
     /** Setzt den Kategorie-Filter. `null` = „Alle". */
     fun selectCategory(category: NotificationCategory?) {
         _selectedCategory.value = category
+    }
+
+    /**
+     * Vor dem Sprung ins Feature: Mail-Einträge mit UID im Schlüssel (siehe
+     * [MailNotificationPlanner.refKeyFor]) merken genau diese Mail vor, das Postfach
+     * öffnet sie dann wie beim Tipp auf die OS-Mitteilung. Ältere Einträge ohne UID
+     * führen weiter nur ins Postfach.
+     */
+    fun prepareOpen(entry: NotificationLogEntity) {
+        if (entry.kind != NotificationKind.MAIL) return
+        val uid = MailNotificationPlanner.uidFromRefKey(entry.refKey) ?: return
+        searchSelection.stage(PendingSearchSelection.InboxMail(uid))
     }
 
     fun markRead(id: Long) {

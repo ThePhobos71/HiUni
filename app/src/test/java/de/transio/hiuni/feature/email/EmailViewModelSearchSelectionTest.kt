@@ -10,6 +10,8 @@ import de.transio.hiuni.core.security.CredentialsManager
 import de.transio.hiuni.feature.calendar.data.CalendarRepository
 import de.transio.hiuni.feature.email.data.EmailEntity
 import de.transio.hiuni.feature.email.data.EmailRepository
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +27,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -140,5 +143,76 @@ class EmailViewModelSearchSelectionTest {
             assertNull(expectMostRecentItem().selectedEmail)
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun `Mitteilungs-Tipp per UID oeffnet genau diese Mail`() = runTest {
+        val email = SearchFixtures.email(rowId = 42L).copy(uid = 900L, isRead = false)
+        coEvery { repository.findInboxMail(900L) } returns email
+        selectionHolder.stage(PendingSearchSelection.InboxMail(900L))
+
+        val vm = newVm()
+        vm.state.test {
+            advanceUntilIdle()
+            val s = expectMostRecentItem()
+            assertEquals(EmailFolder.INBOX, s.folder)
+            assertEquals(42L, s.selectedEmail?.rowId)
+            cancelAndIgnoreRemainingEvents()
+        }
+        coVerify { repository.markRead(42L, true) }
+        assertNull(selectionHolder.pending.value)
+    }
+
+    @Test
+    fun `Mitteilungs-Tipp auf eine nicht mehr vorhandene Mail zeigt einen Hinweis`() = runTest {
+        coEvery { repository.findInboxMail(901L) } returns null
+        selectionHolder.stage(PendingSearchSelection.InboxMail(901L))
+
+        val vm = newVm()
+        vm.state.test {
+            advanceUntilIdle()
+            val s = expectMostRecentItem()
+            assertNull(s.selectedEmail)
+            assertEquals("Diese Mail liegt nicht mehr im Posteingang", s.infoMessage)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `mit Mail-Sperre oeffnet und markiert der Tipp erst nach dem Entsperren`() = runTest {
+        every { settings.mailRequiresBiometric } returns flowOf(true)
+        val email = SearchFixtures.email(rowId = 42L).copy(uid = 900L, isRead = false)
+        coEvery { repository.findInboxMail(900L) } returns email
+        selectionHolder.stage(PendingSearchSelection.InboxMail(900L))
+
+        val vm = newVm()
+        vm.state.test {
+            advanceUntilIdle()
+            val locked = expectMostRecentItem()
+            assertTrue(locked.isLocked)
+            assertNull(locked.selectedEmail)
+            coVerify(exactly = 0) { repository.markRead(any(), any()) }
+
+            vm.unlockMail()
+            advanceUntilIdle()
+            assertEquals(42L, expectMostRecentItem().selectedEmail?.rowId)
+            cancelAndIgnoreRemainingEvents()
+        }
+        coVerify(exactly = 1) { repository.markRead(42L, true) }
+    }
+
+    @Test
+    fun `mit Mail-Sperre wartet auch ein Suchtreffer auf das Entsperren`() = runTest {
+        every { settings.mailRequiresBiometric } returns flowOf(true)
+        val email = SearchFixtures.email(rowId = 42L).copy(isRead = false)
+        inboxFlow.value = listOf(email)
+        selectionHolder.stage(PendingSearchSelection.Email(email))
+
+        val vm = newVm()
+        advanceUntilIdle()
+        coVerify(exactly = 0) { repository.markRead(any(), any()) }
+        vm.unlockMail()
+        advanceUntilIdle()
+        coVerify(exactly = 1) { repository.markRead(42L, true) }
     }
 }

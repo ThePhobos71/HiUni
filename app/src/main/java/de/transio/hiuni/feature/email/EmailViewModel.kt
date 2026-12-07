@@ -22,12 +22,14 @@ import de.transio.hiuni.feature.email.data.EmailRepository
 import de.transio.hiuni.feature.email.data.IcsInvite
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -163,16 +165,48 @@ class EmailViewModel @Inject constructor(
                 if (!required) _isUnlocked.value = true
             }
         }
-        // Deep-Link aus der Spotlight-Suche: die Treffer stammen aus dem Posteingang.
-        // Ordner und In-Tab-Suche zurücksetzen, sonst stünde das Detail ohne
-        // passende Liste dahinter.
+        // Deep-Link aus der Spotlight-Suche (Mail-Treffer) oder aus einer Neue-Mail-
+        // Mitteilung (UID): beide stammen aus dem Posteingang. Ordner und In-Tab-Suche
+        // zurücksetzen, sonst stünde das Detail ohne passende Liste dahinter.
         viewModelScope.launch {
             searchSelection.collectPending<PendingSearchSelection.Email> { selection ->
-                _folder.value = EmailFolder.INBOX
-                closeSearch()
-                _openedFromSearch.value = selection.email
-                openEmail(selection.email)
+                openAfterUnlock { selection.email }
             }
+        }
+        viewModelScope.launch {
+            searchSelection.collectPending<PendingSearchSelection.InboxMail> { selection ->
+                openAfterUnlock {
+                    repository.findInboxMail(selection.uid).also { found ->
+                        if (found == null) _info.value = MAIL_GONE
+                    }
+                }
+            }
+        }
+    }
+
+    private var pendingOpen: Job? = null
+
+    private companion object {
+        const val MAIL_GONE = "Diese Mail liegt nicht mehr im Posteingang"
+    }
+
+    /**
+     * Öffnet eine von außen vorgemerkte Mail erst, wenn die Mail-Sperre offen ist.
+     * Öffnen markiert die Mail als gelesen; das darf nicht hinter der Sperre passieren.
+     * Die Einstellung wird frisch gelesen (der Startwert von `_requiresBiometric` ist
+     * `false`, bevor DataStore geantwortet hat); unlesbar gilt als gesperrt. Eine
+     * neuere Vormerkung ersetzt eine noch wartende.
+     */
+    private fun openAfterUnlock(resolve: suspend () -> EmailEntity?) {
+        pendingOpen?.cancel()
+        pendingOpen = viewModelScope.launch {
+            val required = runCatching { settings.mailRequiresBiometric.first() }.getOrDefault(true)
+            if (required) _isUnlocked.first { it }
+            val email = resolve() ?: return@launch
+            _folder.value = EmailFolder.INBOX
+            closeSearch()
+            _openedFromSearch.value = email
+            openEmail(email)
         }
     }
 
