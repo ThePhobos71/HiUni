@@ -12,6 +12,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -68,7 +69,7 @@ class MensaRepositoryImplTest {
         )
     }
 
-    private fun newRepository() = MensaRepositoryImpl(dao, api, settings, extras, favoriteWatcher)
+    private fun newRepository() = MensaRepositoryImpl(dao, api, settings, extras, favoriteWatcher, CoroutineScope(dispatcher))
 
     @Test
     fun `Hinweise sind nach Neustart ohne Netz-Call sofort da`() = runTest(dispatcher) {
@@ -128,6 +129,7 @@ class MensaRepositoryImplTest {
         }
 
         newRepository().refresh(force = true)
+        advanceUntilIdle()
 
         assertEquals(listOf(150, 152, 153, 160), order)
     }
@@ -137,6 +139,7 @@ class MensaRepositoryImplTest {
         coEvery { api.fetchMenu(160, any(), any()) } throws IOException("HTTP 503")
 
         assertTrue(newRepository().refresh(force = true) is AppResult.Success)
+        advanceUntilIdle()
         coVerify(exactly = 0) { dao.replaceWindow(160, any(), any(), any()) }
         coVerify(exactly = 1) { dao.replaceWindow(153, any(), any(), any()) }
     }
@@ -146,6 +149,7 @@ class MensaRepositoryImplTest {
         coEvery { api.fetchMenu(150, any(), any()) } throws IOException("offline")
 
         assertTrue(newRepository().refresh(force = true) is AppResult.Failure)
+        advanceUntilIdle()
         coVerify(exactly = 0) { api.fetchMenu(152, any(), any()) }
     }
 
@@ -157,11 +161,46 @@ class MensaRepositoryImplTest {
         val repo = newRepository()
 
         repo.refresh(force = false)
+        advanceUntilIdle()
+        coEvery { dao.countFrom(160, any()) } returns 7
         repo.refresh(force = false)
+        advanceUntilIdle()
 
         coVerify(exactly = 1) { api.fetchMenu(160, any(), any()) }
         coVerify(exactly = 0) { api.fetchMenu(150, any(), any()) }
         coVerify(exactly = 0) { api.fetchMenu(152, any(), any()) }
         coVerify(exactly = 0) { favoriteWatcher.check(any()) }
+    }
+
+    @Test
+    fun `Refresh wartet nicht auf die anderen Standorte`() = runTest(dispatcher) {
+        var othersDone = 0
+        coEvery { api.fetchMenu(neq(150), any(), any()) } coAnswers {
+            kotlinx.coroutines.delay(60_000)
+            othersDone++
+            MensaApiService.FetchResult(emptyList(), emptyList())
+        }
+
+        assertTrue(newRepository().refresh(force = true) is AppResult.Success)
+
+        assertEquals(0, othersDone)
+        advanceUntilIdle()
+        assertEquals(3, othersDone)
+    }
+
+    @Test
+    fun `gescheitertes Nachladen wird beim naechsten Mal erneut versucht`() = runTest(dispatcher) {
+        every { settings.lastMensaRefreshEpoch } returns flowOf(System.currentTimeMillis())
+        coEvery { dao.countFrom(any(), any()) } returns 5
+        coEvery { dao.countFrom(160, any()) } returns 0
+        coEvery { api.fetchMenu(160, any(), any()) } throws IOException("offline")
+        val repo = newRepository()
+
+        repo.refresh(force = false)
+        advanceUntilIdle()
+        repo.refresh(force = false)
+        advanceUntilIdle()
+
+        coVerify(exactly = 2) { api.fetchMenu(160, any(), any()) }
     }
 }

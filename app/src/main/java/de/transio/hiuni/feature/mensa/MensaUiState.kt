@@ -137,6 +137,15 @@ data class MensaUiState(
     val showEmptyState: Boolean
         get() = isContentLoaded && !hasContent && !showSkeleton && errorMessage == null
 
+    /**
+     * Die eigene Mensa hat an dem Tag Gerichte, aber Preisgrenze oder Filter lassen
+     * keines übrig. Dann heißt der Leer-Hinweis "passt nicht zu deinen Filtern" und
+     * nicht "keine Daten".
+     */
+    val isFilteredEmpty: Boolean
+        get() = !compareAll && mealsByCategory.isNotEmpty() && visibleMeals.isEmpty() &&
+            (priceCapActive || activeDietFilter != null)
+
     val visibleMeals: List<MealEntity>
         get() {
             val all = mealsByCategory.values.flatten()

@@ -166,6 +166,7 @@ fun MensaScreen(
                             ComparisonList(
                                 sections = state.comparison,
                                 ownLocationId = state.mensaLocationId,
+                                ownAnnouncements = state.announcements,
                                 priceGroup = state.priceGroup,
                                 onMealClick = viewModel::openMealDetail
                             )
@@ -176,7 +177,8 @@ fun MensaScreen(
                                 meals = state.visibleMeals,
                                 selectedDate = state.selectedDate,
                                 priceGroup = state.priceGroup,
-                                onMealClick = viewModel::openMealDetail
+                                onMealClick = viewModel::openMealDetail,
+                                filteredOut = state.isFilteredEmpty
                             )
                         }
                     }

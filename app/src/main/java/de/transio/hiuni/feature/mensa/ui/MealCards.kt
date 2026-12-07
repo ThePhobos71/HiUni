@@ -57,13 +57,15 @@ import java.util.Locale
 
 /**
  * Mensen-Vergleich: je Standort eine Überschrift mit Zähler, darunter die
- * Gericht-Karten. Standorte ohne Treffer bleiben mit einem Hinweis sichtbar,
- * damit klar ist, dass dort nichts Passendes ist (und nicht etwa Daten fehlen).
+ * Gericht-Karten. Standorte ohne Treffer bleiben mit einem Hinweis sichtbar. Die
+ * Hinweise der eigenen Mensa (Schließtage, Ausgaben) stehen direkt unter ihrer
+ * Überschrift, weil man hier entscheidet, wohin man geht.
  */
 @Composable
 internal fun ComparisonList(
     sections: List<LocationMeals>,
     ownLocationId: Int?,
+    ownAnnouncements: List<Announcement>,
     priceGroup: PriceGroup,
     onMealClick: (MealEntity) -> Unit
 ) {
@@ -75,6 +77,14 @@ internal fun ComparisonList(
         sections.forEach { section ->
             item(key = "location-${section.location.id}") {
                 LocationSectionHeader(section = section, isOwn = section.location.id == ownLocationId)
+            }
+            if (section.location.id == ownLocationId) {
+                items(
+                    ownAnnouncements,
+                    key = { "cmp-hint-" + it.date.toString() + "-" + it.text.hashCode() }
+                ) { announcement ->
+                    AnnouncementBanner(announcement = announcement)
+                }
             }
             if (section.meals.isEmpty()) {
                 item(key = "location-empty-${section.location.id}") {
@@ -150,7 +160,9 @@ internal fun MealList(
     meals: List<MealEntity>,
     selectedDate: LocalDate,
     priceGroup: PriceGroup,
-    onMealClick: (MealEntity) -> Unit
+    onMealClick: (MealEntity) -> Unit,
+    /** Es gibt Gerichte, aber Preisgrenze oder Filter lassen keines übrig. */
+    filteredOut: Boolean = false
 ) {
     val isEmpty = announcements.isEmpty() && meals.isEmpty()
     val isExpanded = LocalWindowSizeClass.current?.widthSizeClass == WindowWidthSizeClass.Expanded
@@ -170,7 +182,7 @@ internal fun MealList(
                     key = "empty-state",
                     span = { GridItemSpan(maxLineSpan) }
                 ) {
-                    EmptyStateCard(selectedDate = selectedDate)
+                    EmptyStateCard(selectedDate = selectedDate, filteredOut = filteredOut)
                 }
                 return@LazyVerticalGrid
             }
@@ -203,7 +215,7 @@ internal fun MealList(
     ) {
         if (isEmpty) {
             item(key = "empty-state") {
-                EmptyStateCard(selectedDate = selectedDate)
+                EmptyStateCard(selectedDate = selectedDate, filteredOut = filteredOut)
             }
             return@LazyColumn
         }
@@ -220,9 +232,11 @@ internal fun MealList(
 }
 
 @Composable
-private fun EmptyStateCard(selectedDate: LocalDate) {
+private fun EmptyStateCard(selectedDate: LocalDate, filteredOut: Boolean = false) {
     val semantics = HiUniColors.semantics
-    val message = if (selectedDate.isWeekend()) {
+    val message = if (filteredOut) {
+        "Kein Gericht passt zu deinen Filtern. Nimm einen Filter heraus oder schau bei \"Alle Standorte\"."
+    } else if (selectedDate.isWeekend()) {
         "Mensa hat am Wochenende geschlossen. Wähle einen Wochentag."
     } else {
         "Für diesen Tag liegen noch keine Daten vor. Pull-to-Refresh oder Aktualisieren versuchen."

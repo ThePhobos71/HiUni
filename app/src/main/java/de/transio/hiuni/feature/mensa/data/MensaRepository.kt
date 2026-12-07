@@ -8,7 +8,12 @@ import de.transio.hiuni.core.common.AppResult
 import de.transio.hiuni.core.common.runCatchingApp
 import de.transio.hiuni.core.datastore.SettingsDataStore
 import de.transio.hiuni.feature.settings.data.HildesheimLocations
+import de.transio.hiuni.di.ApplicationScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -50,7 +55,8 @@ class MensaRepositoryImpl @Inject constructor(
     private val api: MensaApiService,
     private val settings: SettingsDataStore,
     private val extras: MensaExtrasStore,
-    private val favoriteWatcher: FavoriteMealWatcher
+    private val favoriteWatcher: FavoriteMealWatcher,
+    @ApplicationScope private val appScope: CoroutineScope
 ) : MensaRepository {
 
     private companion object {
@@ -58,11 +64,14 @@ class MensaRepositoryImpl @Inject constructor(
     }
 
     /**
-     * Standorte, für die in diesem App-Lauf schon ein Nachladen versucht wurde.
+     * Standorte, die in diesem App-Lauf schon erfolgreich nachgeladen wurden.
      * Verhindert, dass ein Standort ohne Plan (Ferien) bei jedem gedrosselten
-     * Refresh erneut angefragt wird.
+     * Refresh erneut angefragt wird. Ein gescheiterter Abruf zählt nicht.
      */
-    private val backfillAttempted = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+    private val backfillDone = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+
+    /** Serialisiert das Laden der übrigen Standorte, damit parallele Refreshes nicht doppelt abrufen. */
+    private val othersMutex = Mutex()
 
     override fun observeAllLocationsForDate(date: LocalDate): Flow<List<MealEntity>> =
         dao.observeForDateAllLocations(date)
@@ -111,7 +120,7 @@ class MensaRepositoryImpl @Inject constructor(
             if (lastRefresh > 0 && age < THROTTLE_MS) {
                 // Gedrosselt, aber Standorte ganz ohne Plan (frisch nach dem Update,
                 // neuer Standort) einmal je App-Lauf nachholen.
-                refreshOtherLocations(locationId, from, to, onlyMissing = true)
+                launchOtherLocations(locationId, from, to, onlyMissing = true)
                 return@runCatchingApp
             }
         }
@@ -122,7 +131,18 @@ class MensaRepositoryImpl @Inject constructor(
         extras.saveOpeningHours(locationId, result.openingHours)
         settings.setLastMensaRefreshEpoch(System.currentTimeMillis())
         checkFavorites()
-        refreshOtherLocations(locationId, from, to, onlyMissing = false)
+        launchOtherLocations(locationId, from, to, onlyMissing = false)
+    }
+
+    /**
+     * Die übrigen Standorte laden abgekoppelt im App-Scope: der Refresh der eigenen
+     * Mensa (Spinner, Prefetch-Kette) wartet nicht auf sie, und ein hängender
+     * Standort hält nichts auf. Die Daten erscheinen über Room von selbst im Vergleich.
+     */
+    private fun launchOtherLocations(selectedId: Int, from: LocalDate, to: LocalDate, onlyMissing: Boolean) {
+        appScope.launch {
+            othersMutex.withLock { refreshOtherLocations(selectedId, from, to, onlyMissing) }
+        }
     }
 
     /**
@@ -140,12 +160,13 @@ class MensaRepositoryImpl @Inject constructor(
             if (location.id == selectedId) continue
             try {
                 if (onlyMissing) {
+                    if (location.id in backfillDone) continue
                     if (dao.countFrom(location.id, from) > 0) continue
-                    if (!backfillAttempted.add(location.id)) continue
                 }
                 val result = api.fetchMenu(location.id, from, to)
                 dao.replaceWindow(location.id, from, to, result.meals)
                 dao.pruneOlderThan(location.id, from)
+                backfillDone.add(location.id)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

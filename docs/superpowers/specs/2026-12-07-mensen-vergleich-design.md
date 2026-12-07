@@ -47,8 +47,9 @@ Weg 1 und 2 hat er offen gelassen, Weg 1 ist meine Festlegung.
 
 - **Standorte:** `HildesheimLocations` bekommt `160 Mensa HAWK Hohnsen`.
 - **Laden:** `refresh()` lädt wie bisher den gewählten Standort (dessen Fehler ist
-  der Fehler des Refresh) und danach die übrigen Standorte; scheitert einer davon,
-  fehlt nur er. Fehlt für einen anderen Standort jeder Plan ab heute (zum Beispiel
+  der Fehler des Refresh). Die übrigen Standorte laden danach abgekoppelt im
+  App-Scope, der Refresh wartet nicht auf sie (Ergebnis des Reviews); scheitert
+  einer davon, fehlt nur er. Fehlt für einen anderen Standort jeder Plan ab heute (zum Beispiel
   direkt nach dem Update), wird er auch bei gedrosseltem Refresh einmal je
   App-Lauf nachgeladen.
 - **Logik:** `MensaComparison.build(...)` ist eine reine Funktion: Gerichte aller

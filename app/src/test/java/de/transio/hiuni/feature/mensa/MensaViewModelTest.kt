@@ -153,6 +153,30 @@ class MensaViewModelTest {
     }
 
     @Test
+    fun `Preisgrenze ohne Treffer gilt als weggefiltert, nicht als fehlende Daten`() = runTest {
+        every { mensaRepo.observeForDate(any()) } returns flowOf(listOf(dayMeal("Currywurst", 150, 320)))
+        val vm = newVm()
+        vm.selectMealtime(Mealtime.MITTAG)
+
+        vm.togglePriceCap()
+
+        vm.state.test {
+            val state = awaitItem()
+            assertTrue(state.visibleMeals.isEmpty())
+            assertTrue(state.isFilteredEmpty)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `ohne Filter und ohne Gerichte ist nichts weggefiltert`() = runTest {
+        newVm().state.test {
+            assertFalse(awaitItem().isFilteredEmpty)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun `im Vergleich kommen die Filter aus allen Standorten`() = runTest {
         every { mensaRepo.observeForDate(any()) } returns flowOf(listOf(dayMeal("Currywurst", 150, 320)))
         every { mensaRepo.observeAllLocationsForDate(any()) } returns flowOf(
