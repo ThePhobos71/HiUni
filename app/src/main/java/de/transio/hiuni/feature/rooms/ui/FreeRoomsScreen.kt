@@ -1,5 +1,6 @@
 package de.transio.hiuni.feature.rooms.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -79,7 +80,8 @@ fun FreeRoomsScreen(viewModel: FreeRoomsViewModel = hiltViewModel()) {
             FreeRoomsBody(
                 state = state,
                 onReload = viewModel::reload,
-                onRetryMissing = viewModel::retryMissing
+                onRetryMissing = viewModel::retryMissing,
+                onClearFocus = viewModel::clearFocus
             )
         }
     }
@@ -173,7 +175,8 @@ private fun FreeRoomsHeader(
 private fun FreeRoomsBody(
     state: FreeRoomsUiState,
     onReload: () -> Unit,
-    onRetryMissing: () -> Unit
+    onRetryMissing: () -> Unit,
+    onClearFocus: () -> Unit
 ) {
     val semantics = HiUniColors.semantics
     val snapshot = state.snapshot
@@ -193,6 +196,18 @@ private fun FreeRoomsBody(
                 )
             }
             return@LazyColumn
+        }
+
+        state.focusCode?.let { code ->
+            item(key = "focus") {
+                FocusCard(
+                    code = code,
+                    status = state.focusStatus,
+                    free = state.focusFree,
+                    loading = state.isLoading,
+                    onClose = onClearFocus
+                )
+            }
         }
 
         state.progress?.let { progress ->
@@ -247,40 +262,99 @@ private fun FreeRoomsBody(
                 )
             }
         }
-        items(state.result.free, key = { "free-${it.room.rgid}" }) { FreeRoomCard(it) }
+        items(state.result.free, key = { "free-${it.room.rgid}" }) {
+            FreeRoomCard(it, highlighted = it.room.code == state.focusCode)
+        }
 
         if (state.result.busy.isNotEmpty()) {
             item(key = "busy-header") {
                 Spacer(Modifier.height(6.dp))
                 SectionLabel("Belegt")
             }
-            items(state.result.busy, key = { "busy-${it.room.rgid}" }) { BusyRoomCard(it) }
+            items(state.result.busy, key = { "busy-${it.room.rgid}" }) {
+                BusyRoomCard(it, highlighted = it.room.code == state.focusCode)
+            }
         }
     }
 }
 
 @Composable
-private fun FreeRoomCard(entry: FreeRoom) {
+private fun FreeRoomCard(entry: FreeRoom, highlighted: Boolean) {
     val semantics = HiUniColors.semantics
     RoomCard(
         room = entry.room,
         status = FreeRoomCalculator.statusText(entry),
         statusColor = semantics.green,
         statusBackground = semantics.greenSurface,
-        muted = false
+        muted = false,
+        highlighted = highlighted
     )
 }
 
 @Composable
-private fun BusyRoomCard(entry: BusyRoom) {
+private fun BusyRoomCard(entry: BusyRoom, highlighted: Boolean) {
     val semantics = HiUniColors.semantics
     RoomCard(
         room = entry.room,
         status = FreeRoomCalculator.statusText(entry),
         statusColor = semantics.onSurfaceMuted,
         statusBackground = semantics.surfaceAlt,
-        muted = true
+        muted = true,
+        highlighted = highlighted
     )
+}
+
+/** Karte "Gesuchter Raum" für einen Treffer aus der Spotlight-Suche. */
+@Composable
+private fun FocusCard(code: String, status: String?, free: Boolean, loading: Boolean, onClose: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val semantics = HiUniColors.semantics
+    val statusText = status ?: if (loading) "Status nach dem Laden" else "Raum steht nicht im heutigen Stand"
+    Surface(
+        color = colors.surface,
+        shape = RoundedCornerShape(HiUniRadii.card),
+        border = BorderStroke(2.dp, colors.primary),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) { contentDescription = "Gesuchter Raum $code, $statusText" }
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "GESUCHTER RAUM",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.primary,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = code,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onSurface,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+            StatusPill(
+                text = statusText,
+                color = if (status != null && free) semantics.green else semantics.onSurfaceMuted,
+                background = if (status != null && free) semantics.greenSurface else semantics.surfaceAlt
+            )
+            Text(
+                text = "✕",
+                style = MaterialTheme.typography.titleMedium,
+                color = semantics.onSurfaceMuted,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClickLabel = "Gesuchten Raum ausblenden", onClick = onClose)
+                    .semantics { role = Role.Button }
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+        }
+    }
 }
 
 @Composable
@@ -289,7 +363,8 @@ private fun RoomCard(
     status: String,
     statusColor: Color,
     statusBackground: Color,
-    muted: Boolean
+    muted: Boolean,
+    highlighted: Boolean = false
 ) {
     val colors = MaterialTheme.colorScheme
     val semantics = HiUniColors.semantics
@@ -297,6 +372,7 @@ private fun RoomCard(
     Surface(
         color = colors.surface,
         shape = RoundedCornerShape(HiUniRadii.card),
+        border = if (highlighted) BorderStroke(2.dp, colors.primary) else null,
         modifier = Modifier
             .fillMaxWidth()
             .semantics(mergeDescendants = true) {

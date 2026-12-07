@@ -4,6 +4,9 @@ import de.transio.hiuni.core.search.GlobalSearchRepository
 import de.transio.hiuni.core.search.PendingSearchSelection
 import de.transio.hiuni.core.search.SearchFixtures
 import de.transio.hiuni.core.search.SearchSelectionHolder
+import de.transio.hiuni.feature.rooms.data.Campus
+import de.transio.hiuni.feature.rooms.data.LsfRoom
+import de.transio.hiuni.feature.rooms.data.RoomDirectory
 import de.transio.hiuni.navigation.Destination
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +40,7 @@ class GlobalSearchViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun newVm() = GlobalSearchViewModel(repository, holder)
+    private fun newVm() = GlobalSearchViewModel(repository, holder, mockk<RoomDirectory>(relaxed = true))
 
     @Test
     fun `Mail-Treffer oeffnet den Mail-Tab und merkt die Mail vor`() {
@@ -127,5 +130,36 @@ class GlobalSearchViewModelTest {
         vm.open(SearchHit.LearnwebCourse(SearchFixtures.learnwebCourse()))
 
         assertNull(holder.pending.value)
+    }
+
+    @Test
+    fun `Raum-Treffer oeffnet den Raumfinder und merkt Raum und Campus vor`() {
+        val target = newVm().open(SearchHit.Room(LsfRoom(245, "SC.B.0.37", "Seminarraum", Campus.SAMELSON)))
+
+        assertEquals(SearchNavTarget.Tab(Destination.Rooms), target)
+        assertEquals(PendingSearchSelection.Room("SC.B.0.37", Campus.SAMELSON), holder.pending.value)
+    }
+
+    @Test
+    fun `bekannte Lehrperson oeffnet die Lehrenden-Uebersicht mit dem Nachnamen`() {
+        val target = newVm().open(SearchHit.KnownLecturer("Prof. Dr. Erika Mustermann"))
+
+        assertEquals(SearchNavTarget.Tab(Destination.Lecturers), target)
+        assertEquals(PendingSearchSelection.LecturerQuery("Mustermann"), holder.pending.value)
+    }
+
+    @Test
+    fun `LSF-Suche oeffnet die Lehrenden-Uebersicht mit der Eingabe`() {
+        val target = newVm().open(SearchHit.LecturerLsfSearch("Meyer"))
+
+        assertEquals(SearchNavTarget.Tab(Destination.Lecturers), target)
+        assertEquals(PendingSearchSelection.LecturerQuery("Meyer"), holder.pending.value)
+    }
+
+    @Test
+    fun `LSF-Eintrag erscheint ab drei Zeichen ohne Ziffern`() {
+        assertEquals("Mey", GlobalSearchUiState(query = "Mey", appliedQuery = "Mey").lecturerLsfQuery)
+        assertNull(GlobalSearchUiState(query = "Me", appliedQuery = "Me").lecturerLsfQuery)
+        assertNull(GlobalSearchUiState(query = "SC.B.0.37", appliedQuery = "SC.B.0.37").lecturerLsfQuery)
     }
 }

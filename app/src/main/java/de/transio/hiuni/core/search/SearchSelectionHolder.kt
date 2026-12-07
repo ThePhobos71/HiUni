@@ -5,6 +5,7 @@ import de.transio.hiuni.feature.courses.data.CourseEntity
 import de.transio.hiuni.feature.email.data.EmailEntity
 import de.transio.hiuni.feature.lsf.data.ExamEntity
 import de.transio.hiuni.feature.mensa.data.MealEntity
+import de.transio.hiuni.feature.rooms.data.Campus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,6 +32,12 @@ sealed interface PendingSearchSelection {
     data class Course(val course: CourseEntity) : PendingSearchSelection
     data class Exam(val exam: ExamEntity) : PendingSearchSelection
     data class MensaMeal(val meal: MealEntity) : PendingSearchSelection
+
+    /** Raum im Raumfinder: Campus wählen und den Raum oben zeigen und markieren. */
+    data class Room(val code: String, val campus: Campus) : PendingSearchSelection
+
+    /** Lehrenden-Übersicht mit dieser Suche öffnen und sie gleich abschicken. */
+    data class LecturerQuery(val query: String) : PendingSearchSelection
 }
 
 /**

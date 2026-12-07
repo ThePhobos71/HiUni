@@ -1,6 +1,8 @@
 package de.transio.hiuni.feature.rooms
 
 import de.transio.hiuni.core.common.AppResult
+import de.transio.hiuni.core.search.PendingSearchSelection
+import de.transio.hiuni.core.search.SearchSelectionHolder
 import de.transio.hiuni.feature.rooms.data.BusySpan
 import de.transio.hiuni.feature.rooms.data.Campus
 import de.transio.hiuni.feature.rooms.data.CampusSnapshot
@@ -67,7 +69,9 @@ class FreeRoomsViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun newVm() = FreeRoomsViewModel(repository, store, clock)
+    private val selection = SearchSelectionHolder()
+
+    private fun newVm() = FreeRoomsViewModel(repository, store, clock, selection)
 
     @Test
     fun `ohne gemerkten Campus wird nichts geladen`() {
@@ -150,7 +154,7 @@ class FreeRoomsViewModelTest {
             override fun instant() = now
         }
         coEvery { repository.cached(Campus.SAMELSON) } returns snapshot
-        val vm = FreeRoomsViewModel(repository, store, ticking)
+        val vm = FreeRoomsViewModel(repository, store, ticking, selection)
         vm.selectCampus(Campus.SAMELSON)
         assertFalse(vm.state.value.snapshotExpired)
 
@@ -170,7 +174,7 @@ class FreeRoomsViewModelTest {
             override fun instant() = now
         }
         coEvery { repository.cached(Campus.SAMELSON) } returns snapshot
-        val vm = FreeRoomsViewModel(repository, store, ticking)
+        val vm = FreeRoomsViewModel(repository, store, ticking, selection)
         vm.selectCampus(Campus.SAMELSON)
         now = Instant.parse("2026-11-13T06:00:00Z")
         vm.selectTime(null)
@@ -217,5 +221,45 @@ class FreeRoomsViewModelTest {
         assertEquals((14..20).map { it * 60 }, FreeRoomsViewModel.timeOptionsAfter(13 * 60 + 42))
         assertEquals(listOf(20 * 60), FreeRoomsViewModel.timeOptionsAfter(19 * 60))
         assertEquals(emptyList<Int>(), FreeRoomsViewModel.timeOptionsAfter(20 * 60 + 5))
+    }
+
+    @Test
+    fun `Raum aus der Suche waehlt seinen Campus und zeigt ihn mit Status`() {
+        campusFlow.value = Campus.HAUPTCAMPUS
+        coEvery { repository.cached(Campus.HAUPTCAMPUS) } returns null
+        coEvery { repository.load(Campus.HAUPTCAMPUS, any()) } returns AppResult.Failure(IOException("x"))
+        coEvery { repository.cached(Campus.SAMELSON) } returns snapshot
+        selection.stage(PendingSearchSelection.Room("SC.B.1.03", Campus.SAMELSON))
+
+        val s = newVm().state.value
+
+        assertEquals(Campus.SAMELSON, s.campus)
+        assertEquals("SC.B.1.03", s.focusCode)
+        assertEquals("belegt bis 14:00, danach frei", s.focusStatus)
+        assertNull(selection.pending.value)
+        coVerify(exactly = 0) { repository.load(Campus.SAMELSON, any()) }
+    }
+
+    @Test
+    fun `Raum aus der Suche im lebenden Raumfinder, Fokus laesst sich schliessen`() {
+        campusFlow.value = Campus.SAMELSON
+        coEvery { repository.cached(Campus.SAMELSON) } returns snapshot
+        val vm = newVm()
+
+        selection.stage(PendingSearchSelection.Room("SC.A.1.02", Campus.SAMELSON))
+        assertEquals("SC.A.1.02", vm.state.value.focusCode)
+        assertEquals("frei, heute nichts mehr", vm.state.value.focusStatus)
+
+        vm.clearFocus()
+        assertNull(vm.state.value.focusCode)
+    }
+
+    @Test
+    fun `Raum ohne Stand im Speicher zeigt keinen Status`() {
+        coEvery { repository.cached(Campus.SAMELSON) } returns snapshot.copy(rooms = emptyList())
+        val vm = newVm()
+        selection.stage(PendingSearchSelection.Room("SC.B.0.37", Campus.SAMELSON))
+        assertEquals("SC.B.0.37", vm.state.value.focusCode)
+        assertNull(vm.state.value.focusStatus)
     }
 }

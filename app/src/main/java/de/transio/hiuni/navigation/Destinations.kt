@@ -4,6 +4,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AssignmentLate
 import androidx.compose.material.icons.filled.AssignmentTurnedIn
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CoPresent
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Grade
@@ -31,6 +32,8 @@ sealed class Destination(val route: String, val label: String, val icon: ImageVe
     data object Bib : Destination("bib", "Bibliothek", Icons.Filled.LocalLibrary)
     /** Raumfinder: jetzt freie Seminarräume und Hörsäle eines Campus (LSF). */
     data object Rooms : Destination("rooms", "Freie Räume", Icons.Filled.MeetingRoom)
+    /** Lehrenden-Übersicht: Plan einer Lehrperson laut LSF (aktuelles Semester). */
+    data object Lecturers : Destination("lecturers", "Lehrende", Icons.Filled.CoPresent)
     data object Email : Destination("email", "E-Mail", Icons.Filled.Email)
     data object Todos : Destination("todos", "Aufgaben", Icons.Filled.AssignmentTurnedIn)
     data object Settings : Destination("settings", "Einstellungen", Icons.Filled.Settings)
@@ -120,7 +123,7 @@ sealed class Destination(val route: String, val label: String, val icon: ImageVe
         // Settings, Notifications, Search), dann Feature-Tabs, About ganz unten.
         val secondary: List<Destination> = listOf(
             Profile, Settings, Notifications, Search,
-            Movies, Bib, Rooms, Todos, Sport, Exams, Grades, Learnweb,
+            Movies, Bib, Rooms, Lecturers, Todos, Sport, Exams, Grades, Learnweb,
             About
         )
         val all: List<Destination> = defaultPrimary + secondary
@@ -133,6 +136,7 @@ sealed class Destination(val route: String, val label: String, val icon: ImageVe
             Courses.route -> Courses
             Bib.route -> Bib
             Rooms.route -> Rooms
+            Lecturers.route -> Lecturers
             Email.route -> Email
             Todos.route -> Todos
             Settings.route -> Settings

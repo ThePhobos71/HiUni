@@ -14,6 +14,8 @@ import de.transio.hiuni.feature.lsf.data.ExamEntity
 import de.transio.hiuni.feature.lsf.data.LsfExamsRepository
 import de.transio.hiuni.feature.mensa.data.MealEntity
 import de.transio.hiuni.feature.mensa.data.MensaRepository
+import de.transio.hiuni.feature.rooms.data.LsfRoom
+import de.transio.hiuni.feature.rooms.data.RoomDirectory
 import de.transio.hiuni.feature.sport.data.SportEventEntity
 import de.transio.hiuni.feature.sport.data.SportRepository
 import kotlinx.coroutines.flow.Flow
@@ -41,12 +43,17 @@ data class GlobalSearchResults(
     val mensaMeals: List<MealEntity> = emptyList(),
     val sportEvents: List<SportEventEntity> = emptyList(),
     val learnwebCourses: List<LearnwebCourse> = emptyList(),
-    val learnwebAssignments: List<LearnwebAssignment> = emptyList()
+    val learnwebAssignments: List<LearnwebAssignment> = emptyList(),
+    /** Räume aus der zwischengespeicherten Raumliste. */
+    val rooms: List<LsfRoom> = emptyList(),
+    /** Lehrende aus den eigenen Kursen (Namen). */
+    val lecturers: List<String> = emptyList()
 ) {
     val totalCount: Int
         get() = emails.size + events.size + courses.size + exams.size +
             mensaMeals.size + sportEvents.size +
-            learnwebCourses.size + learnwebAssignments.size
+            learnwebCourses.size + learnwebAssignments.size +
+            rooms.size + lecturers.size
 
     val isEmpty: Boolean get() = totalCount == 0
 
@@ -82,7 +89,8 @@ class GlobalSearchRepositoryImpl @Inject constructor(
     private val examsRepo: LsfExamsRepository,
     private val mensaRepo: MensaRepository,
     private val sportRepo: SportRepository,
-    private val learnwebRepo: LearnwebRepository
+    private val learnwebRepo: LearnwebRepository,
+    private val roomDirectory: RoomDirectory
 ) : GlobalSearchRepository {
 
     override fun search(query: String): Flow<GlobalSearchResults> {
@@ -158,6 +166,14 @@ class GlobalSearchRepositoryImpl @Inject constructor(
                 .toList()
         }
 
+        // Räume nur aus dem Zwischenspeicher, nie aus dem Netz (siehe RoomDirectory).
+        val roomsFlow = roomDirectory.rooms.map { RoomSearch.search(it, query) }
+        // Lehrende: Namen aus den eigenen Kursen; die LSF-Suche bietet der Screen extra an.
+        val lecturersFlow = coursesRepo.observeAll().map { all ->
+            LecturerSearch.known(all.map { it.professor }, query)
+        }
+        val roomsAndLecturersFlow = combine(roomsFlow, lecturersFlow) { r, l -> r to l }
+
         // typed `combine` ist max 5-stellig — wir bündeln in zwei Sub-Tuples,
         // damit der äußere Combine wieder in den 5er-Slot passt: Mensa+Sport →
         // Pair, Learnweb-Courses+Assignments → Pair. Alternative wäre
@@ -172,11 +188,13 @@ class GlobalSearchRepositoryImpl @Inject constructor(
             combine(emailsFlow, eventsFlow, coursesFlow) { e, ev, c -> Triple(e, ev, c) },
             examsFlow,
             mealsAndSportsFlow,
-            learnwebFlow
-        ) { emailsEventsCourses, exams, mealsAndSports, learnweb ->
+            learnwebFlow,
+            roomsAndLecturersFlow
+        ) { emailsEventsCourses, exams, mealsAndSports, learnweb, roomsAndLecturers ->
             val (emails, events, courses) = emailsEventsCourses
             val (meals, sports) = mealsAndSports
             val (lwCourses, lwAssignments) = learnweb
+            val (rooms, lecturers) = roomsAndLecturers
             GlobalSearchResults(
                 emails = emails,
                 events = events,
@@ -185,7 +203,9 @@ class GlobalSearchRepositoryImpl @Inject constructor(
                 mensaMeals = meals,
                 sportEvents = sports,
                 learnwebCourses = lwCourses,
-                learnwebAssignments = lwAssignments
+                learnwebAssignments = lwAssignments,
+                rooms = rooms,
+                lecturers = lecturers
             )
         }
     }

@@ -1,11 +1,13 @@
 package de.transio.hiuni.feature.search
 
+import de.transio.hiuni.core.search.LecturerSearch
 import de.transio.hiuni.core.search.PendingSearchSelection
 import de.transio.hiuni.feature.calendar.data.CustomEventEntity
 import de.transio.hiuni.feature.courses.data.CourseEntity
 import de.transio.hiuni.feature.email.data.EmailEntity
 import de.transio.hiuni.feature.lsf.data.ExamEntity
 import de.transio.hiuni.feature.mensa.data.MealEntity
+import de.transio.hiuni.feature.rooms.data.LsfRoom
 import de.transio.hiuni.feature.sport.data.SportEventEntity
 import de.transio.hiuni.navigation.Destination
 import de.transio.hiuni.feature.learnweb.data.LearnwebAssignment as LearnwebAssignmentEntity
@@ -21,6 +23,15 @@ sealed interface SearchHit {
     data class Sport(val slot: SportEventEntity) : SearchHit
     data class LearnwebCourse(val course: LearnwebCourseEntity) : SearchHit
     data class LearnwebAssignment(val assignment: LearnwebAssignmentEntity) : SearchHit
+
+    /** Raum aus der zwischengespeicherten Raumliste (nur Raumfinder-Räume). */
+    data class Room(val room: LsfRoom) : SearchHit
+
+    /** Lehrperson aus den eigenen Kursen (`CourseEntity.professor`). */
+    data class KnownLecturer(val name: String) : SearchHit
+
+    /** "Lehrende im LSF suchen: <Eingabe>". */
+    data class LecturerLsfSearch(val query: String) : SearchHit
 }
 
 /** Wohin der Screen nach einem Treffer-Tap navigiert. */
@@ -53,4 +64,10 @@ internal fun SearchHit.resolve(): Pair<SearchNavTarget, PendingSearchSelection?>
     is SearchHit.Sport -> SearchNavTarget.SportDetail(slot.supersaasSlotId) to null
     is SearchHit.LearnwebCourse -> SearchNavTarget.ExternalUrl(course.url) to null
     is SearchHit.LearnwebAssignment -> SearchNavTarget.ExternalUrl(assignment.url) to null
+    is SearchHit.Room ->
+        SearchNavTarget.Tab(Destination.Rooms) to PendingSearchSelection.Room(room.code, room.campus)
+    is SearchHit.KnownLecturer ->
+        SearchNavTarget.Tab(Destination.Lecturers) to PendingSearchSelection.LecturerQuery(LecturerSearch.surnameOf(name))
+    is SearchHit.LecturerLsfSearch ->
+        SearchNavTarget.Tab(Destination.Lecturers) to PendingSearchSelection.LecturerQuery(query)
 }

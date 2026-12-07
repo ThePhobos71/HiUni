@@ -22,7 +22,10 @@ import androidx.compose.material.icons.outlined.AssignmentLate
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.LocalDining
+import androidx.compose.material.icons.outlined.MeetingRoom
 import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PersonSearch
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SportsBasketball
@@ -58,6 +61,7 @@ import de.transio.hiuni.feature.learnweb.data.LearnwebAssignment
 import de.transio.hiuni.feature.learnweb.data.LearnwebCourse
 import de.transio.hiuni.feature.lsf.data.ExamEntity
 import de.transio.hiuni.feature.mensa.data.MealEntity
+import de.transio.hiuni.feature.rooms.data.LsfRoom
 import de.transio.hiuni.feature.search.GlobalSearchViewModel
 import de.transio.hiuni.feature.search.SearchHit
 import de.transio.hiuni.feature.search.SearchNavTarget
@@ -79,7 +83,8 @@ import java.util.Locale
  * kappt schon, das ist hier nur visuelles Limit-Sicherheit.
  *
  * Tap auf einen Treffer öffnet genau dieses Item: Mail-Detail, Kurs-Detail,
- * Mensa-Detail-Sheet, Kalender-Tag des Termins bzw. die hervorgehobene Klausur.
+ * Mensa-Detail-Sheet, Kalender-Tag des Termins bzw. die hervorgehobene Klausur,
+ * Räume im Raumfinder, Lehrende in der Lehrenden-Übersicht.
  * Dafür merkt [GlobalSearchViewModel.open] die Auswahl im
  * [de.transio.hiuni.core.search.SearchSelectionHolder] vor, der Ziel-Tab holt sie
  * genau einmal ab. Sport springt direkt auf die Detail-Route, Learnweb-Kurse und
@@ -124,15 +129,20 @@ fun GlobalSearchScreen(
                 query = state.query,
                 onQueryChange = viewModel::setQuery,
                 onClose = onBack,
-                placeholder = "Suche in Mails, Kalender, Kursen …",
+                placeholder = "Suche in Mails, Kursen, Räumen …",
                 autoFocus = true
             )
 
             when {
                 !state.hasQuery -> EmptyHint()
-                state.results.isEmpty && !state.isLoading -> NoResults(query = state.query)
+                state.results.isEmpty && !state.isLoading && state.lecturerLsfQuery == null ->
+                    NoResults(query = state.query)
                 else -> ResultsList(
                     results = state.results,
+                    lecturerLsfQuery = state.lecturerLsfQuery,
+                    onOpenRoom = { openHit(SearchHit.Room(it)) },
+                    onOpenLecturer = { openHit(SearchHit.KnownLecturer(it)) },
+                    onSearchLecturerInLsf = { openHit(SearchHit.LecturerLsfSearch(it)) },
                     onOpenEmail = { openHit(SearchHit.Email(it)) },
                     onOpenEvent = { openHit(SearchHit.Event(it)) },
                     onOpenCourse = { openHit(SearchHit.Course(it)) },
@@ -156,7 +166,7 @@ private fun EmptyHint() {
         iconSurface = colors.primaryContainer,
         title = "Tippe um zu suchen",
         body = "Spotlight durchsucht Mails, Kalender, Kurse, Klausuren, " +
-            "Mensa, Sport und Learnweb gleichzeitig."
+            "Mensa, Sport, Learnweb, Räume und Lehrende gleichzeitig."
     )
 }
 
@@ -174,6 +184,10 @@ private fun NoResults(query: String) {
 @Composable
 private fun ResultsList(
     results: de.transio.hiuni.core.search.GlobalSearchResults,
+    lecturerLsfQuery: String?,
+    onOpenRoom: (LsfRoom) -> Unit,
+    onOpenLecturer: (String) -> Unit,
+    onSearchLecturerInLsf: (String) -> Unit,
     onOpenEmail: (EmailEntity) -> Unit,
     onOpenEvent: (CustomEventEntity) -> Unit,
     onOpenCourse: (CourseEntity) -> Unit,
@@ -243,6 +257,36 @@ private fun ResultsList(
                 key = { it.supersaasSlotId },
                 content = { slot -> SportRow(slot, onClick = { onOpenSport(slot) }) }
             )
+        }
+        if (results.rooms.isNotEmpty()) {
+            categorySection(
+                title = "Räume",
+                count = results.rooms.size,
+                items = results.rooms,
+                key = { "room-${it.rgid}" },
+                content = { room -> RoomRow(room, onClick = { onOpenRoom(room) }) }
+            )
+        }
+        if (results.lecturers.isNotEmpty() || lecturerLsfQuery != null) {
+            categorySection(
+                title = "Lehrende",
+                // Der LSF-Eintrag zählt als eigener Treffer mit.
+                count = results.lecturers.size + if (lecturerLsfQuery != null) 1 else 0,
+                items = results.lecturers,
+                key = { "lecturer-$it" },
+                content = { name -> LecturerRow(name, onClick = { onOpenLecturer(name) }) }
+            )
+            if (lecturerLsfQuery != null) {
+                item(key = "lecturer-lsf") {
+                    ResultRow(
+                        icon = Icons.Outlined.PersonSearch,
+                        title = "Lehrende im LSF suchen: $lecturerLsfQuery",
+                        subtitle = "Plan laut LSF, wird erst beim Antippen abgerufen",
+                        onClickLabel = "Im LSF suchen",
+                        onClick = { onSearchLecturerInLsf(lecturerLsfQuery) }
+                    )
+                }
+            }
         }
         if (results.learnwebCourses.isNotEmpty()) {
             categorySection(
@@ -459,6 +503,28 @@ private fun SportRow(slot: SportEventEntity, onClick: () -> Unit) {
         title = slot.title,
         subtitle = slot.location,
         meta = DateTimeUtils.formatRelativeDay(slot.startTime),
+        onClick = onClick
+    )
+}
+
+@Composable
+private fun RoomRow(room: LsfRoom, onClick: () -> Unit) {
+    ResultRow(
+        icon = Icons.Outlined.MeetingRoom,
+        title = room.code,
+        subtitle = listOf(room.type, room.campus.label).filter { it.isNotBlank() }.joinToString(" · "),
+        onClickLabel = "Im Raumfinder zeigen",
+        onClick = onClick
+    )
+}
+
+@Composable
+private fun LecturerRow(name: String, onClick: () -> Unit) {
+    ResultRow(
+        icon = Icons.Outlined.Person,
+        title = name,
+        subtitle = "Aus deinen Kursen",
+        onClickLabel = "Plan laut LSF zeigen",
         onClick = onClick
     )
 }

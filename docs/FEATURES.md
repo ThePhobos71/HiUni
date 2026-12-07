@@ -81,7 +81,18 @@
 | Zwischenspeicher bis Tagesende | ✅ | `FreeRoomsRepository`: Abruf nur bei der Suche, Stand je Campus als JSON im Preferences-DataStore, gültig für das Datum des Abrufs; „Stand 13:42“ und „Neu laden“ im Kopf. Kein Hintergrund-Abruf, keine Mitteilungen |
 | Rücksicht aufs LSF | ✅ | Höchstens 4 Abrufe gleichzeitig (Semaphore), dazu der `PolitenessInterceptor`; Fortschritt „Lade Raumpläne: 4 von 9“; Teilfehler werden toleriert, fehlende Räume benannt und per „Nachladen“ einzeln nachgeholt |
 | Hinweis „Frei laut LSF heißt nicht aufgeschlossen“ | ✅ | Dezente Hinweiszeile über der Liste |
-| Einstieg | ✅ | Ziel `Destination.Rooms` im Profil-Schnellzugriff und als wählbarer Tab, Home-Kachel „Freie Räume“ (`QuickAccessTile.Rooms`, nicht standardmäßig sichtbar), Verweis aus der Bibliothek |
+| Einstieg | ✅ | Ziel `Destination.Rooms` im Profil-Schnellzugriff und als wählbarer Tab, Home-Kachel „Freie Räume“ (`QuickAccessTile.Rooms`, nicht standardmäßig sichtbar), Verweis aus der Bibliothek, Raum-Treffer der Spotlight-Suche und Raum-Pills der Lehrenden-Übersicht |
+| Gesuchter Raum | ✅ | `PendingSearchSelection.Room(code, campus)`: `FreeRoomsViewModel` wählt den Campus (lädt nur ohne heutigen Stand) und setzt `focusCode`; Karte „Gesuchter Raum“ oben mit Status („frei bis 16:00“), Karte in der Liste mit Rahmen markiert, mit ✕ ausblendbar |
+
+### Lehrende (Plan laut LSF)
+
+| Detail | Status | Daten-Strategie |
+|---|---|---|
+| Person suchen und wählen | ✅ | `LecturersScreen` + `LecturersViewModel`, Ziel `Destination.Lecturers` (Menü/Profil, wählbarer Tab). Öffentliche LSF-Personensuche nach Nachname (`LsfPersonSearchParser`, nur Name und Funktion, keine Kontaktdaten); exakte Nachnamen und aktuelle Mitglieder zuerst, bei genau einem Treffer direkt gewählt. Abruf nur beim Abschicken |
+| Stand jetzt | ✅ | Reine Logik `LecturerSchedulePlanner`: „Hat laut LSF gerade Veranstaltung in SC.C.2.13 bis 18:00“, „Heute noch 16:00 in ...“, „Heute laut LSF nichts mehr“; läuft im Minutentakt mit. Hinweis, dass Übungen oft Tutor*innen halten |
+| Wochenplan des aktuellen Semesters | ✅ | Nach Wochentag mit Rhythmus („wöchentlich“, „14-täglich“), Einzeltermine ab heute extra. Raum-Pills springen in den Raumfinder, wenn er den Raum zeigt (`RoomLocation`, gleiches Kriterium wie die Raumliste) |
+| Daten aus dem LSF ohne Login | ✅ | `OkHttpLsfLecturerSource` (ohne Cookies): Kursliste per `personal.pid` und `veranstaltung.semester` (`LsfLecturerCourseListParser`), je Veranstaltung Detailseite (`LsfCourseTermsParser`: Gruppen, Termin-IDs, Lehrperson je Termin) und Gruppen-iCal (über `RoomIcsParser`, inkl. 14-täglich und Ausfällen). Termine, bei denen andere Personen als Lehrperson stehen, fallen weg. Höchstens 4 Veranstaltungen gleichzeitig, Teilfehler werden benannt |
+| Zwischenspeicher je Person und Tag | ✅ | `LecturerScheduleStore` (JSON im Preferences-DataStore, Pläne anderer Tage werden beim Speichern entfernt), „Neu laden“ |
 
 ### Kurse / Module
 
@@ -257,7 +268,7 @@ Features, die im Original-Katalog keine eigene Zeile hatten, inzwischen aber im 
 | STW-ON-Mensa-Datenquelle | ✅ | `feature/mensa/data/MensaApiService.kt` (`sls.api.stw-on.de/v1`) |
 | unifilm.de-Scraper | ✅ | `feature/movies/data/MovieScraper.kt` |
 | HSP-Programm-Scraper | ✅ | `feature/sport/data/SportScraper.kt` inkl. freie Plätze und Kalender-Pin (nur die Buchung bleibt extern) |
-| Global Search | ✅ | `core/search/GlobalSearchRepository` kombiniert Calendar/Kurse/Mail/Learnweb/LSF/Mensa/Sport; UI `feature/search/ui/GlobalSearchScreen`. Tap öffnet den konkreten Treffer (Mapping in `feature/search/SearchNavigation`, One-Shot-Übergabe per `core/search/SearchSelectionHolder`): Mail-Detail (auch für Mails jenseits der 200 neuesten), Kurs-Detail, Mensa-Detail-Sheet, Kalender-Tag des Termins, Klausur scrollt in die Liste und wird kurz hervorgehoben, Sport per `SportDetail`-Route, Learnweb-Kurse/-Abgaben im Browser |
+| Global Search | ✅ | `core/search/GlobalSearchRepository` kombiniert Calendar/Kurse/Mail/Learnweb/LSF/Mensa/Sport/Räume/Lehrende; UI `feature/search/ui/GlobalSearchScreen`. Tap öffnet den konkreten Treffer (Mapping in `feature/search/SearchNavigation`, One-Shot-Übergabe per `core/search/SearchSelectionHolder`): Mail-Detail (auch für Mails jenseits der 200 neuesten), Kurs-Detail, Mensa-Detail-Sheet, Kalender-Tag des Termins, Klausur scrollt in die Liste und wird kurz hervorgehoben, Sport per `SportDetail`-Route, Learnweb-Kurse/-Abgaben im Browser. Räume (`RoomSearch` über die zwischengespeicherte Raumliste `RoomDirectory`, nur Raumfinder-Räume, Code auch ohne Punkte) öffnen den Raumfinder mit markiertem Raum; die Liste wird beim Raumfinder-Laden und sonst höchstens alle 30 Tage einmal beim Öffnen der Suche geholt, nie beim Tippen. Lehrende aus den eigenen Kursen und ab 3 Zeichen „Lehrende im LSF suchen: ...“ öffnen die Lehrenden-Übersicht mit abgeschickter Suche |
 | Notenspiegel-Scraper (Noten / GPA) | ✅ | `feature/grades/data/NotenspiegelScraper.kt` + `GradesRepository` (LP-gewichteter Schnitt, Neue-Note-Push) |
 | About-Screen | 🚧 | `feature/about/ui/AboutScreen.kt` ist ein 31-Zeilen-Stub (Name, Version, ein Untertitel). Offen: Lizenzen, AI-Usage-Hinweis, Build-Info, Easter-Egg-Trigger |
 | Glance-Home-Widgets | ✅ | `feature/widgets/` — Stundenplan (Tag + Woche), Mensa, Todos, Klausur-Countdown; Receiver in AndroidManifest registriert |

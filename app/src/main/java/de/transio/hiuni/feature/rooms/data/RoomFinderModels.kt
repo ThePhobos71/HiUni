@@ -65,3 +65,10 @@ data class CampusSnapshot(
     val rooms: List<RoomDay>,
     val missing: List<LsfRoom> = emptyList()
 )
+
+/** Raumliste (nur Raumfinder-Räume) mit Abrufzeit, Grundlage der Raumsuche in Spotlight. */
+@Serializable
+data class RoomListCache(
+    val fetchedAt: Long,
+    val rooms: List<LsfRoom>
+)

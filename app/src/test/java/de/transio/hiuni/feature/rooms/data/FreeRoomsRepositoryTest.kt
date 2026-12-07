@@ -165,6 +165,35 @@ class FreeRoomsRepositoryTest {
         assertEquals("1_2027", FreeRoomsRepository.lsfWeek(LocalDate.of(2027, 1, 4)))
     }
 
+    @Test
+    fun `Laden im Raumfinder legt die ganze Raumliste fuer die Suche ab`() = runTest(dispatcher) {
+        repo().load(Campus.SAMELSON)
+        val cached = store.roomList.first()
+        assertEquals(7, cached?.rooms?.size)
+        assertTrue(cached!!.rooms.any { it.campus == Campus.HAUPTCAMPUS })
+    }
+
+    @Test
+    fun `Raumliste fuer die Suche wird nur geholt, wenn sie fehlt oder alt ist`() = runTest(dispatcher) {
+        val directory = RoomDirectory(source, store, clock)
+        directory.refreshIfStale()
+        directory.refreshIfStale()
+        assertEquals(1, source.calls.get())
+        assertEquals(7, directory.rooms.first().size)
+
+        clock = Clock.fixed(Instant.parse("2026-12-20T12:00:00Z"), ZoneId.of("Europe/Berlin"))
+        RoomDirectory(source, store, clock).refreshIfStale()
+        assertEquals(2, source.calls.get())
+    }
+
+    @Test
+    fun `Raumliste fuer die Suche uebersteht Offline`() = runTest(dispatcher) {
+        source.roomListFails = true
+        val directory = RoomDirectory(source, store, clock)
+        directory.refreshIfStale()
+        assertTrue(directory.rooms.first().isEmpty())
+    }
+
     private class FakeSource : LsfRoomSource {
         var roomList = ""
         var roomListFails = false

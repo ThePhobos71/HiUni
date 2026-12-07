@@ -4,6 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import de.transio.hiuni.core.common.AppResult
+import de.transio.hiuni.core.search.PendingSearchSelection
+import de.transio.hiuni.core.search.SearchSelectionHolder
+import de.transio.hiuni.core.search.collectPending
 import de.transio.hiuni.feature.rooms.data.Campus
 import de.transio.hiuni.feature.rooms.data.CampusSnapshot
 import de.transio.hiuni.feature.rooms.data.FreeRoomCalculator
@@ -46,7 +49,13 @@ data class FreeRoomsUiState(
      * Der gezeigte Stand war vom Vortag und wurde nach Mitternacht verworfen. Der
      * Screen bietet dann das Laden für heute an, statt leer zu bleiben.
      */
-    val snapshotExpired: Boolean = false
+    val snapshotExpired: Boolean = false,
+    /** Raum aus der Spotlight-Suche, oben als eigene Karte gezeigt und in der Liste markiert. */
+    val focusCode: String? = null,
+    /** Status des [focusCode]-Raums ("frei bis 16:00"), `null` solange kein Stand da ist. */
+    val focusStatus: String? = null,
+    /** Der Raum ist gerade frei (für die Farbe der Karte). */
+    val focusFree: Boolean = false
 ) {
     val isLoading: Boolean get() = progress != null
     val missing: List<LsfRoom> get() = snapshot?.missing.orEmpty()
@@ -64,7 +73,8 @@ data class FreeRoomsUiState(
 class FreeRoomsViewModel @Inject constructor(
     private val repository: FreeRoomsRepository,
     private val store: FreeRoomsStore,
-    private val clock: Clock
+    private val clock: Clock,
+    private val searchSelection: SearchSelectionHolder
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(FreeRoomsUiState())
@@ -84,10 +94,34 @@ class FreeRoomsViewModel @Inject constructor(
                 recompute()
             }
         }
+        // Raum aus der Spotlight-Suche: Campus wählen (lädt nur ohne heutigen Stand)
+        // und den Raum hervorheben.
+        viewModelScope.launch {
+            searchSelection.collectPending<PendingSearchSelection.Room> { selection ->
+                focus(selection.code, selection.campus)
+            }
+        }
+    }
+
+    private fun focus(code: String, campus: Campus) {
+        _state.update { it.copy(focusCode = code) }
+        val s = _state.value
+        if (s.campus != campus || (s.snapshot == null && !s.isLoading)) {
+            showCampus(campus, persist = true)
+        } else {
+            recompute()
+        }
+    }
+
+    /** Schließt die Karte "Gesuchter Raum". */
+    fun clearFocus() {
+        _state.update { it.copy(focusCode = null, focusStatus = null, focusFree = false) }
     }
 
     /** Campus-Pill: zeigt den heutigen Stand oder lädt ihn. */
     fun selectCampus(campus: Campus) {
+        // Ein anderer Campus passt nicht mehr zum gesuchten Raum.
+        if (campus != _state.value.campus) clearFocus()
         if (campus == _state.value.campus && (_state.value.snapshot != null || _state.value.isLoading)) return
         showCampus(campus, persist = true)
     }
@@ -159,6 +193,9 @@ class FreeRoomsViewModel @Inject constructor(
             val options = timeOptionsAfter(nowMinute)
             val chosen = s.chosenMinute?.takeIf { it in options }
             val at = chosen ?: nowMinute
+            val result = snapshot?.let { FreeRoomCalculator.evaluate(it.rooms, at) } ?: FreeRoomsResult()
+            val focusFree = result.free.firstOrNull { it.room.code == s.focusCode }
+            val focusBusy = result.busy.firstOrNull { it.room.code == s.focusCode }
             s.copy(
                 today = today,
                 snapshot = snapshot,
@@ -166,7 +203,10 @@ class FreeRoomsViewModel @Inject constructor(
                 chosenMinute = chosen,
                 atMinute = at,
                 timeOptions = options,
-                result = snapshot?.let { FreeRoomCalculator.evaluate(it.rooms, at) } ?: FreeRoomsResult()
+                result = result,
+                focusStatus = focusFree?.let(FreeRoomCalculator::statusText)
+                    ?: focusBusy?.let(FreeRoomCalculator::statusText),
+                focusFree = focusFree != null
             )
         }
     }

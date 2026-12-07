@@ -50,7 +50,12 @@ object RoomIcsParser {
         val end: LocalDateTime,
         val rule: Rule? = null,
         /** Ausgefallene Tage (EXDATE). Je Serie gibt es höchstens einen Termin pro Tag. */
-        val exDates: Set<LocalDate> = emptySet()
+        val exDates: Set<LocalDate> = emptySet(),
+        /** `UID`, im LSF `<veranstid>:<terminId>`. */
+        val uid: String? = null,
+        /** `LOCATION`, im LSF `Gebäude C (Samelson-Campus) - SC.C.2.13 (Seminarraum)`. */
+        val location: String? = null,
+        val summary: String? = null
     )
 
     /** Belegte, zusammengefasste Spannen an [date] aus dem Roh-iCal [ics]. */
@@ -207,8 +212,22 @@ object RoomIcsParser {
                     .mapNotNull { parseDateTime(it, p.params)?.toLocalDate() }
             }
             .toSet()
-        return Event(start = start, end = end, rule = rule, exDates = exDates)
+        return Event(
+            start = start,
+            end = end,
+            rule = rule,
+            exDates = exDates,
+            uid = props.firstOrNull { it.name == "UID" }?.value?.takeIf { it.isNotBlank() },
+            location = props.firstOrNull { it.name == "LOCATION" }?.value?.let(::unescapeText)?.takeIf { it.isNotBlank() },
+            summary = props.firstOrNull { it.name == "SUMMARY" }?.value?.let(::unescapeText)?.takeIf { it.isNotBlank() }
+        )
     }
+
+    /** RFC 5545 TEXT: `\,` `\;` `\n` `\\`. */
+    private fun unescapeText(value: String): String =
+        value.replace("\\n", " ").replace("\\N", " ")
+            .replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\")
+            .trim()
 
     private fun parseRule(value: String): Rule? {
         val parts = value.split(';').mapNotNull { part ->

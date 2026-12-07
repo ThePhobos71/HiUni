@@ -425,6 +425,7 @@ private fun subtitleFor(destination: Destination): String = when (destination) {
     Destination.Movies -> "Uni-Kino-Programm"
     Destination.Bib -> "Räume & Öffnungszeiten"
     Destination.Rooms -> "Seminarräume und Hörsäle"
+    Destination.Lecturers -> "Wo ist wer laut LSF"
     Destination.Todos -> "Offene Aufgaben"
     Destination.Sport -> "Hochschulsport"
     Destination.Exams -> "Termine & Countdown"

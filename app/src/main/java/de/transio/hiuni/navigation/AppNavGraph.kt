@@ -40,6 +40,7 @@ import de.transio.hiuni.feature.movies.ui.MoviesScreen
 import de.transio.hiuni.feature.notifications.ui.NotificationsScreen
 import de.transio.hiuni.feature.profile.ui.ProfileScreen
 import de.transio.hiuni.feature.rooms.ui.FreeRoomsScreen
+import de.transio.hiuni.feature.lecturers.ui.LecturersScreen
 import de.transio.hiuni.feature.search.ui.GlobalSearchScreen
 import de.transio.hiuni.feature.sport.ui.SportDetailScreen
 import de.transio.hiuni.feature.sport.ui.SportScreen
@@ -355,6 +356,9 @@ fun AppNavGraph(
             BibScreen(onOpenFreeRooms = { navigate(Destination.Rooms) })
         }
         tabComposable(Destination.Rooms.route) { FreeRoomsScreen() }
+        tabComposable(Destination.Lecturers.route) {
+            LecturersScreen(onOpenRoomFinder = { navigate(Destination.Rooms) })
+        }
         tabComposable(Destination.Email.route) {
             EmailScreen(
                 onCompose = { navController.navigate(Destination.EmailCompose.route) }

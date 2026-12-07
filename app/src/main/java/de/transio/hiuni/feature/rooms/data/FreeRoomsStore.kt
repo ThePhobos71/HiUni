@@ -18,7 +18,8 @@ import javax.inject.Singleton
  * Bewusst keine Room-Tabelle: Je Campus gibt es genau einen kleinen Stand (ein paar
  * Dutzend Räume mit ihren belegten Spannen), der immer als Ganzes gelesen und
  * ersetzt wird und nur bis Tagesende gilt. Gespeichert wird er als JSON unter
- * `rooms_snapshot_<CAMPUS>`; dazu der zuletzt gewählte Campus.
+ * `rooms_snapshot_<CAMPUS>`; dazu der zuletzt gewählte Campus und die Raumliste
+ * (`rooms_list`) für die Spotlight-Suche.
  */
 @Singleton
 class FreeRoomsStore @Inject constructor(
@@ -32,6 +33,20 @@ class FreeRoomsStore @Inject constructor(
 
     suspend fun setCampus(campus: Campus) {
         dataStore.edit { it[KEY_CAMPUS] = campus.name }
+    }
+
+    /** Zwischengespeicherte Raumliste für die Spotlight-Suche, `null` vor dem ersten Abruf. */
+    val roomList: Flow<RoomListCache?> = dataStore.data.map { prefs ->
+        prefs[KEY_ROOM_LIST]?.let { raw ->
+            runCatching { json.decodeFromString(RoomListCache.serializer(), raw) }
+                .onFailure { Timber.w(it, "Raumfinder: gespeicherte Raumliste unlesbar") }
+                .getOrNull()
+        }
+    }
+
+    suspend fun saveRoomList(cache: RoomListCache) {
+        val encoded = json.encodeToString(RoomListCache.serializer(), cache)
+        dataStore.edit { it[KEY_ROOM_LIST] = encoded }
     }
 
     /** Gespeicherter Stand für [campus], egal von welchem Tag (der Aufrufer prüft das Datum). */
@@ -61,6 +76,7 @@ class FreeRoomsStore @Inject constructor(
 
     companion object {
         private val KEY_CAMPUS = stringPreferencesKey("rooms_campus")
+        private val KEY_ROOM_LIST = stringPreferencesKey("rooms_list")
         private fun snapshotKey(campus: Campus) = stringPreferencesKey("rooms_snapshot_${campus.name}")
     }
 }

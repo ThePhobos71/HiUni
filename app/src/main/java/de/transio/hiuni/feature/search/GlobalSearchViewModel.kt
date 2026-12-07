@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import de.transio.hiuni.core.search.GlobalSearchRepository
 import de.transio.hiuni.core.search.GlobalSearchResults
+import de.transio.hiuni.core.search.LecturerSearch
 import de.transio.hiuni.core.search.SearchSelectionHolder
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -18,6 +19,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import de.transio.hiuni.feature.rooms.data.RoomDirectory
 import javax.inject.Inject
 
 /**
@@ -34,6 +37,9 @@ data class GlobalSearchUiState(
     val appliedQuery: String = "",
     val results: GlobalSearchResults = GlobalSearchResults.Empty
 ) {
+    /** Eingabe für "Lehrende im LSF suchen", `null` wenn der Eintrag nicht erscheint. */
+    val lecturerLsfQuery: String? get() = LecturerSearch.lsfQueryFor(appliedQuery)
+
     val hasQuery: Boolean get() = query.isNotBlank()
     val isLoading: Boolean
         get() = hasQuery && query.trim() != appliedQuery.trim()
@@ -42,8 +48,15 @@ data class GlobalSearchUiState(
 @HiltViewModel
 class GlobalSearchViewModel @Inject constructor(
     private val searchRepository: GlobalSearchRepository,
-    private val selectionHolder: SearchSelectionHolder
+    private val selectionHolder: SearchSelectionHolder,
+    private val roomDirectory: RoomDirectory
 ) : ViewModel() {
+
+    init {
+        // Raumliste für die Raumsuche: höchstens ein LSF-Abruf beim Öffnen, und nur wenn
+        // sie fehlt oder älter als 30 Tage ist. Das Tippen selbst fragt nie das Netz.
+        viewModelScope.launch { roomDirectory.refreshIfStale() }
+    }
 
     private val _query = MutableStateFlow("")
 

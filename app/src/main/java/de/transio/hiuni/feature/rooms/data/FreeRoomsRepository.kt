@@ -45,7 +45,13 @@ class FreeRoomsRepository @Inject constructor(
     suspend fun load(campus: Campus, onProgress: (LoadProgress) -> Unit = {}): AppResult<CampusSnapshot> =
         guarded {
             val today = today()
-            val rooms = LsfRoomListParser.parse(source.fetchRoomList()).filter { it.campus == campus }
+            val allRooms = LsfRoomListParser.parse(source.fetchRoomList())
+            // Nebenbei die Raumliste für die Spotlight-Suche auffrischen, ohne Extra-Abruf.
+            if (allRooms.isNotEmpty()) {
+                runCatching { store.saveRoomList(RoomListCache(clock.millis(), allRooms)) }
+                    .onFailure { Timber.w(it, "Raumfinder: Raumliste nicht gespeichert") }
+            }
+            val rooms = allRooms.filter { it.campus == campus }
             if (rooms.isEmpty()) throw RoomDataException("Keine Räume für ${campus.label} im LSF gefunden")
             onProgress(LoadProgress(0, rooms.size))
             val (loaded, missing) = fetchAll(rooms, today, onProgress)
