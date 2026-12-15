@@ -25,6 +25,8 @@ data class EmailUiState(
     val searchQuery: String = "",
     val swipeRightAction: MailSwipeAction = MailSwipeAction.DEFAULT_RIGHT,
     val swipeLeftAction: MailSwipeAction = MailSwipeAction.DEFAULT_LEFT,
+    /** Aktiver Kategorie-Filter im Posteingang, `null` = alle. */
+    val category: de.transio.hiuni.feature.email.data.MailCategory? = null,
     val requiresBiometric: Boolean = false,
     val isUnlocked: Boolean = true,
     /**

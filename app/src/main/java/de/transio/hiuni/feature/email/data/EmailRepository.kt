@@ -484,7 +484,12 @@ class EmailRepositoryImpl @Inject constructor(
         // öffnet genau diese Mail. Doppelte gibt es nicht: gemeldet wird nur, was
         // gerade neu in die Datenbank kam. Der Presenter loggt zusätzlich ins Center
         // und respektiert die Kategorie „Mails" in den Einstellungen.
-        val freshUnread = toInsert.filter { !it.isRead }
+        // Rundmails bleiben auf Wunsch still (Einstellung, Standard an): sie landen im
+        // Posteingang, lösen aber keine Mitteilung aus.
+        val muteRundmail = runCatching { settings.mailMuteRundmail.first() }.getOrDefault(true)
+        val freshUnread = toInsert.filter { mail ->
+            !mail.isRead && !(muteRundmail && MailCategorizer.categorize(mail) == MailCategory.RUNDMAIL)
+        }
         if (existingByUid.isNotEmpty() && freshUnread.isNotEmpty()) {
             // Aktions-Buttons nur ohne Mail-Sperre, siehe NotificationActionPlanner.mailActions.
             // Lässt sich die Einstellung nicht lesen, gilt die Sperre als aktiv.

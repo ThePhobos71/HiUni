@@ -37,6 +37,8 @@ import kotlinx.coroutines.launch
 import timber.log.Timber
 import java.time.Duration
 import de.transio.hiuni.core.security.MailUnlockSession
+import de.transio.hiuni.feature.email.data.MailCategorizer
+import de.transio.hiuni.feature.email.data.MailCategory
 import javax.inject.Inject
 
 @HiltViewModel
@@ -51,6 +53,8 @@ class EmailViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val _folder = MutableStateFlow(EmailFolder.INBOX)
+    /** Filter im Posteingang, `null` = alle. Gilt nur für [EmailFolder.INBOX]. */
+    private val _category = MutableStateFlow<MailCategory?>(null)
     private val _isSearchOpen = MutableStateFlow(false)
     private val _searchQuery = MutableStateFlow("")
     private val _selectedId = MutableStateFlow<Long?>(null)
@@ -93,6 +97,9 @@ class EmailViewModel @Inject constructor(
         folder to query
     }.flatMapLatest { (folder, query) ->
         repository.observeSearch(folder, query)
+    }.combine(_category) { list, category ->
+        if (category == null || _folder.value != EmailFolder.INBOX) list
+        else list.filter { MailCategorizer.categorize(it) == category }
     }
 
     val state: StateFlow<EmailUiState> = combine(
@@ -135,6 +142,7 @@ class EmailViewModel @Inject constructor(
             searchQuery = ssl.search.searchQuery,
             swipeRightAction = ssl.search.swipeRight,
             swipeLeftAction = ssl.search.swipeLeft,
+            category = if (folder == EmailFolder.INBOX) _category.value else null,
             requiresBiometric = ssl.requiresBiometric,
             isUnlocked = ssl.isUnlocked,
             isContentLoaded = true
@@ -206,6 +214,7 @@ class EmailViewModel @Inject constructor(
             if (required) _isUnlocked.first { it }
             val email = resolve() ?: return@launch
             _folder.value = EmailFolder.INBOX
+            _category.value = null
             closeSearch()
             _openedFromSearch.value = email
             openEmail(email)
@@ -216,6 +225,8 @@ class EmailViewModel @Inject constructor(
     fun lockMail() = unlockSession.lock()
 
     fun selectFolder(folder: EmailFolder) { _folder.update { folder } }
+
+    fun selectCategory(category: MailCategory?) { _category.value = category }
 
     fun openSearch() { _isSearchOpen.value = true }
 

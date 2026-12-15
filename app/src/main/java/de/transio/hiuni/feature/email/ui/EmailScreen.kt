@@ -95,6 +95,7 @@ import de.transio.hiuni.core.design.components.HiUniSkeletonList
 import de.transio.hiuni.feature.email.EmailDetailActionsViewModel
 import de.transio.hiuni.feature.email.EmailFolder
 import de.transio.hiuni.feature.email.EmailUiState
+import de.transio.hiuni.feature.email.data.MailCategory
 import de.transio.hiuni.feature.email.EmailViewModel
 import de.transio.hiuni.feature.email.MailSwipeAction
 import de.transio.hiuni.feature.email.data.EmailEntity
@@ -312,6 +313,7 @@ private fun EmailInboxPane(
         EmailHeader(
             state = state,
             onSelectFolder = viewModel::selectFolder,
+            onSelectCategory = viewModel::selectCategory,
             onOpenSearch = viewModel::openSearch,
             onCloseSearch = viewModel::closeSearch,
             onQueryChange = viewModel::setSearchQuery
@@ -346,7 +348,7 @@ private fun EmailInboxPane(
                 if (state.isSearchActive) {
                     EmptySearchState(query = state.searchQuery)
                 } else {
-                    EmptyInboxState(folder = state.folder)
+                    EmptyInboxState(folder = state.folder, category = state.category)
                 }
             } else {
                 var pendingDelete by remember { mutableStateOf<EmailEntity?>(null) }
@@ -418,6 +420,7 @@ private fun EmailDetailEmptyPane() {
 private fun EmailHeader(
     state: EmailUiState,
     onSelectFolder: (EmailFolder) -> Unit,
+    onSelectCategory: (MailCategory?) -> Unit,
     onOpenSearch: () -> Unit,
     onCloseSearch: () -> Unit,
     onQueryChange: (String) -> Unit
@@ -516,6 +519,28 @@ private fun EmailHeader(
                 active = state.folder == EmailFolder.STARRED,
                 onClick = { onSelectFolder(EmailFolder.STARRED) }
             )
+        }
+        // Grobe Sortierung nur im Posteingang: Gesendet/Archiv/Markiert sind schon
+        // gefiltert genug. Kleiner als die Ordner-Pillen, damit die Ebenen lesbar bleiben.
+        if (state.folder == EmailFolder.INBOX) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                CategoryPill(
+                    label = "Alle",
+                    active = state.category == null,
+                    onClick = { onSelectCategory(null) }
+                )
+                MailCategory.entries.forEach { category ->
+                    CategoryPill(
+                        label = category.label,
+                        active = state.category == category,
+                        onClick = { onSelectCategory(category) }
+                    )
+                }
+            }
         }
     }
 }
@@ -625,6 +650,31 @@ private fun FolderPill(label: String, active: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
+private fun CategoryPill(label: String, active: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val semantics = HiUniColors.semantics
+    Surface(
+        color = if (active) colors.secondaryContainer else colors.surface,
+        shape = RoundedCornerShape(HiUniRadii.tile),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            if (active) colors.secondaryContainer else colors.outlineVariant
+        ),
+        modifier = Modifier
+            .clickable(onClickLabel = "Nur „$label“ zeigen", onClick = onClick)
+            .semantics { role = Role.Button }
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (active) colors.onSecondaryContainer else semantics.onSurfaceMuted,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
 private fun EmptyAuthState() {
     val semantics = HiUniColors.semantics
     de.transio.hiuni.core.design.components.EmptyState(
@@ -638,7 +688,7 @@ private fun EmptyAuthState() {
 }
 
 @Composable
-private fun EmptyInboxState(folder: EmailFolder) {
+private fun EmptyInboxState(folder: EmailFolder, category: MailCategory? = null) {
     val semantics = HiUniColors.semantics
     // Im Archive ist die Hint-Text relevanter als die Pull-to-Refresh-Phrase —
     // archivierte Mails werden lokal per Swipe abgelegt, nicht durch Server-Pull.
@@ -658,7 +708,8 @@ private fun EmptyInboxState(folder: EmailFolder) {
             EmailFolder.STARRED -> "Keine markierten Mails."
             EmailFolder.SENT -> "Keine gesendeten Mails."
             EmailFolder.ARCHIVE -> "Keine archivierten Mails."
-            EmailFolder.INBOX -> "Posteingang ist leer."
+            EmailFolder.INBOX ->
+                if (category != null) "Keine Mails unter „${category.label}“." else "Posteingang ist leer."
         },
         secondaryBody = "Pull-to-Refresh holt aktuelle Mails vom Server."
     )

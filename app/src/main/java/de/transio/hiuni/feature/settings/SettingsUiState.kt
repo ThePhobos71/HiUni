@@ -46,6 +46,7 @@ data class SettingsUiState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val mailRequiresBiometric: Boolean = false,
     val mailNotificationShowContent: Boolean = false,
+    val mailMuteRundmail: Boolean = true,
     val mailDeleteLocalOnly: Boolean = false,
     /** Master-Schalter für Push-Sync via FCM (Tickle-Server). */
     val pushSyncEnabled: Boolean = false,

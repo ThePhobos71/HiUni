@@ -95,6 +95,24 @@ class EmailRepositoryNotificationTest {
     }
 
     @Test
+    fun `Rundmails bleiben standardmaessig still, ausgeschaltet melden sie sich`() = runBlocking {
+        coEvery { dao.knownUids(EmailEntity.FOLDER_INBOX) } returns listOf(1L)
+        coEvery { imap.fetchHeaders(any(), any(), any(), "INBOX") } returns
+            listOf(header(1), header(2).copy(fromAddress = "rundmail@uni-hildesheim.de"))
+
+        every { settings.mailMuteRundmail } returns flowOf(true)
+        repo().refresh(force = true)
+        coVerify(exactly = 0) { presenter.present(any(), any(), any(), any(), any(), any(), any(), any()) }
+
+        every { settings.mailMuteRundmail } returns flowOf(false)
+        coEvery { dao.knownUids(EmailEntity.FOLDER_INBOX) } returns listOf(1L)
+        repo().refresh(force = true)
+        coVerify(exactly = 1) {
+            presenter.present(any(), any(), any(), any(), mailId(2L), any(), any(), 2L)
+        }
+    }
+
+    @Test
     fun `Erst-Sync nach Login bleibt still`() = runBlocking {
         coEvery { dao.knownUids(EmailEntity.FOLDER_INBOX) } returns emptyList()
         coEvery { imap.fetchHeaders(any(), any(), any(), "INBOX") } returns listOf(header(1), header(2))

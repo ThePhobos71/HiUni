@@ -789,6 +789,35 @@ internal fun PushSyncCard(
 private val DEPRIORITIZED_WARN_WINDOW: Duration = Duration.ofDays(3)
 
 @Composable
+internal fun MailMuteRundmailCard(
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit
+) {
+    SectionCard(
+        icon = Icons.Outlined.NotificationsOff,
+        title = "Rundmails ohne Mitteilung",
+        subtitle = if (enabled) {
+            "Rundmails landen still im Posteingang (Filter „Rundmails“)"
+        } else {
+            "Auch Rundmails lösen eine Mitteilung aus"
+        }
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = if (enabled) "Still" else "Mit Mitteilung",
+                style = MaterialTheme.typography.bodyMedium,
+                color = HiUniColors.semantics.onSurfaceMuted
+            )
+            Switch(checked = enabled, onCheckedChange = onToggle)
+        }
+    }
+}
+
+@Composable
 internal fun MailLocalDeleteCard(
     enabled: Boolean,
     onToggle: (Boolean) -> Unit

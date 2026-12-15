@@ -130,9 +130,14 @@ class SettingsViewModel @Inject constructor(
         // App-Icon-Variante in zweitem combine, weil das 5-Arg-Limit oben
         // schon erschöpft war. Merger setzt das Feld auf den frischen Wert.
         settings.appIconVariant,
-        settings.mailNotificationShowContent
-    ) { bundle, iconVariant, showContent ->
-        bundle.copy(appIconVariant = iconVariant, mailNotificationShowContent = showContent)
+        settings.mailNotificationShowContent,
+        settings.mailMuteRundmail
+    ) { bundle, iconVariant, showContent, muteRundmail ->
+        bundle.copy(
+            appIconVariant = iconVariant,
+            mailNotificationShowContent = showContent,
+            mailMuteRundmail = muteRundmail
+        )
     }
 
     /**
@@ -202,6 +207,7 @@ class SettingsViewModel @Inject constructor(
             themeMode = appearance.theme,
             mailRequiresBiometric = appearance.mailRequiresBiometric,
             mailNotificationShowContent = appearance.mailNotificationShowContent,
+            mailMuteRundmail = appearance.mailMuteRundmail,
             mailDeleteLocalOnly = appearance.mailDeleteLocalOnly,
             appIconVariant = appearance.appIconVariant,
             firstSemester = firstSem,
@@ -224,7 +230,8 @@ class SettingsViewModel @Inject constructor(
         val mailRequiresBiometric: Boolean,
         val mailDeleteLocalOnly: Boolean,
         val appIconVariant: String,
-        val mailNotificationShowContent: Boolean = false
+        val mailNotificationShowContent: Boolean = false,
+        val mailMuteRundmail: Boolean = true
     )
 
     private data class PushBundle(
@@ -276,6 +283,10 @@ class SettingsViewModel @Inject constructor(
     fun setAppIcon(variant: String) = viewModelScope.launch {
         appIconManager.setVariant(variant)
         _message.value = "App-Icon geändert. Launcher braucht ggf. einen Moment, bis das neue Symbol auftaucht."
+    }
+
+    fun setMailMuteRundmail(enabled: Boolean) = viewModelScope.launch {
+        settings.setMailMuteRundmail(enabled)
     }
 
     fun setMailNotificationShowContent(enabled: Boolean) = viewModelScope.launch {

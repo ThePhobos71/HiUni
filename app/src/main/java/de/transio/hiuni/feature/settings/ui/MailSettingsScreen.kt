@@ -100,6 +100,12 @@ fun MailSettingsScreen(
                     )
                 }
                 item {
+                    MailMuteRundmailCard(
+                        enabled = state.mailMuteRundmail,
+                        onToggle = { viewModel.setMailMuteRundmail(it) }
+                    )
+                }
+                item {
                     MailLocalDeleteCard(
                         enabled = state.mailDeleteLocalOnly,
                         onToggle = { viewModel.setMailDeleteLocalOnly(it) }
