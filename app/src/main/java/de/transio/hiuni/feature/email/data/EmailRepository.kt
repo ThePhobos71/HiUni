@@ -187,15 +187,28 @@ class EmailRepositoryImpl @Inject constructor(
     }
 
     override fun observeInbox(): Flow<List<EmailEntity>> =
-        dao.observeFolder(EmailEntity.FOLDER_INBOX)
+        dao.observeFolder(EmailEntity.FOLDER_INBOX).repairedText()
 
     override fun observeSent(): Flow<List<EmailEntity>> =
-        dao.observeFolder(EmailEntity.FOLDER_SENT)
+        dao.observeFolder(EmailEntity.FOLDER_SENT).repairedText()
 
     override fun observeArchived(): Flow<List<EmailEntity>> =
-        dao.observeFolder(EmailEntity.FOLDER_ARCHIVE)
+        dao.observeFolder(EmailEntity.FOLDER_ARCHIVE).repairedText()
 
-    override fun observeStarred(): Flow<List<EmailEntity>> = dao.observeStarred()
+    override fun observeStarred(): Flow<List<EmailEntity>> = dao.observeStarred().repairedText()
+
+    /**
+     * Vor dem Charset-Fix gespeicherte Vorschautexte können C1-Zeichen statt € oder
+     * Halbgeviertstrich enthalten (siehe [MailTextDecoder.repairC1]). Der Sync fügt
+     * nur neue Mails ein, alte Zeilen werden deshalb beim Lesen repariert. Saubere
+     * Zeilen bleiben dieselbe Instanz.
+     */
+    private fun Flow<List<EmailEntity>>.repairedText(): Flow<List<EmailEntity>> = map { list ->
+        list.map { email ->
+            val snippet = MailTextDecoder.repairC1(email.snippet)!!
+            if (snippet === email.snippet) email else email.copy(snippet = snippet)
+        }
+    }
 
     override fun observeSearch(folder: EmailFolder, query: String): Flow<List<EmailEntity>> {
         val tokens = query.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
@@ -229,7 +242,7 @@ class EmailRepositoryImpl @Inject constructor(
         }
         val sql = "SELECT * FROM emails WHERE $scopeClause AND isHiddenLocally = 0 " +
             "AND $tokenClauses ORDER BY receivedAt DESC LIMIT 200"
-        return dao.searchRaw(SimpleSQLiteQuery(sql, args.toTypedArray()))
+        return dao.searchRaw(SimpleSQLiteQuery(sql, args.toTypedArray())).repairedText()
     }
 
     override fun observeKnownContacts(): Flow<List<EmailContact>> =
@@ -275,9 +288,11 @@ class EmailRepositoryImpl @Inject constructor(
     override suspend fun loadBody(rowId: Long): EmailBodyResult? {
         val entity = dao.findByRowId(rowId) ?: return null
         if (!entity.bodyPlain.isNullOrBlank() || !entity.bodyHtml.isNullOrBlank()) {
+            // Vor dem Charset-Fix gecachte Bodies können C1-Zeichen statt € oder
+            // Halbgeviertstrich enthalten; beim Lesen reparieren statt neu zu laden.
             return EmailBodyResult(
-                plain = entity.bodyPlain,
-                html = entity.bodyHtml,
+                plain = MailTextDecoder.repairC1(entity.bodyPlain),
+                html = MailTextDecoder.repairC1(entity.bodyHtml),
                 attachments = EmailAttachments.decode(entity.attachmentsJson)
             )
         }

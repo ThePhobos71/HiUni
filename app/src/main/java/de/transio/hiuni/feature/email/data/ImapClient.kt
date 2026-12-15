@@ -587,11 +587,13 @@ class ImapClient @Inject constructor(
 
         when {
             mimeType == "text/plain" -> {
-                target.plain.append(part.content?.toString().orEmpty()).append('\n')
+                // Nicht part.content: Angus liest iso-8859-1 streng als Latin-1, dann
+                // werden € und Halbgeviertstrich aus windows-1252 zu C1-Steuerzeichen.
+                target.plain.append(MailTextDecoder.decodePart(part)).append('\n')
             }
             mimeType == "text/html" -> {
                 val builder = target.html ?: StringBuilder().also { target.html = it }
-                builder.append(part.content?.toString().orEmpty())
+                builder.append(MailTextDecoder.decodePart(part))
             }
             contentType.startsWith("multipart/") -> {
                 val mp = part.content as? Multipart ?: return
