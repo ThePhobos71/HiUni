@@ -5,6 +5,7 @@ import app.cash.turbine.test
 import de.transio.hiuni.core.datastore.SettingsDataStore
 import de.transio.hiuni.core.search.PendingSearchSelection
 import de.transio.hiuni.core.search.SearchFixtures
+import de.transio.hiuni.core.security.MailUnlockSession
 import de.transio.hiuni.core.search.SearchSelectionHolder
 import de.transio.hiuni.core.security.CredentialsManager
 import de.transio.hiuni.feature.calendar.data.CalendarRepository
@@ -45,6 +46,7 @@ class EmailViewModelSearchSelectionTest {
     private val settings = mockk<SettingsDataStore>(relaxed = true)
     private val context = mockk<Context>(relaxed = true)
     private val selectionHolder = SearchSelectionHolder()
+    private val unlockSession = MailUnlockSession()
 
     private val inboxFlow = MutableStateFlow<List<EmailEntity>>(emptyList())
     private val dispatcher = StandardTestDispatcher()
@@ -65,7 +67,7 @@ class EmailViewModelSearchSelectionTest {
     }
 
     private fun newVm() = EmailViewModel(
-        repository, credentials, calendarRepository, settings, context, selectionHolder
+        repository, credentials, calendarRepository, settings, context, selectionHolder, unlockSession
     )
 
     @Test

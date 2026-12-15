@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import java.time.Duration
+import de.transio.hiuni.core.security.MailUnlockSession
 import javax.inject.Inject
 
 @HiltViewModel
@@ -45,7 +46,8 @@ class EmailViewModel @Inject constructor(
     private val calendarRepository: CalendarRepository,
     private val settings: SettingsDataStore,
     @ApplicationContext private val context: Context,
-    private val searchSelection: SearchSelectionHolder
+    private val searchSelection: SearchSelectionHolder,
+    private val unlockSession: MailUnlockSession
 ) : ViewModel() {
 
     private val _folder = MutableStateFlow(EmailFolder.INBOX)
@@ -72,9 +74,9 @@ class EmailViewModel @Inject constructor(
     private val _swipeRight = MutableStateFlow(MailSwipeAction.DEFAULT_RIGHT)
     private val _swipeLeft = MutableStateFlow(MailSwipeAction.DEFAULT_LEFT)
     private val _requiresBiometric = MutableStateFlow(false)
-    // Ephemerer Lock-Status: nur in-memory, fällt beim App-Kill zurück auf
-    // gesperrt — beim Tab-Wechsel bleibt der User entsperrt (sonst nervt's).
-    private val _isUnlocked = MutableStateFlow(false)
+    // Entsperrt für die ganze App-Sitzung (siehe MailUnlockSession), nicht nur für
+    // diesen Screen: sonst müsste jede Mail, auch aus einer Mitteilung, neu entsperrt werden.
+    private val _isUnlocked = unlockSession.isUnlocked
 
     // Debounce nur den Query-Stream — Folder-Wechsel sollen sofort durchschlagen,
     // damit die Liste nicht "hängt" wenn man zwischen Posteingang/Gesendet/Markiert
@@ -162,7 +164,7 @@ class EmailViewModel @Inject constructor(
                 // Wenn der User das Setting ausschaltet, muss er nicht erst die
                 // Mail-Seite verlassen und wieder öffnen damit's klickt — direkt
                 // entsperrt markieren.
-                if (!required) _isUnlocked.value = true
+                if (!required) unlockSession.unlock()
             }
         }
         // Deep-Link aus der Spotlight-Suche (Mail-Treffer) oder aus einer Neue-Mail-
@@ -210,8 +212,8 @@ class EmailViewModel @Inject constructor(
         }
     }
 
-    fun unlockMail() { _isUnlocked.value = true }
-    fun lockMail() { _isUnlocked.value = false }
+    fun unlockMail() = unlockSession.unlock()
+    fun lockMail() = unlockSession.lock()
 
     fun selectFolder(folder: EmailFolder) { _folder.update { folder } }
 

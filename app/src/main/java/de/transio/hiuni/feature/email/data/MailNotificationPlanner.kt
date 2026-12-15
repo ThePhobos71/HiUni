@@ -55,7 +55,7 @@ object MailNotificationPlanner {
     private const val ID_BASE = -800_000_000
     private const val ID_SPAN = 150_000_000L
 
-    private const val REF_PREFIX = "email_uid:"
+    const val REF_PREFIX = "email_uid:"
 
     /** Texte der Meldung bei aktiver Mail-Sperre. */
     const val LOCKED_TITLE = "Neue E-Mail"

@@ -32,9 +32,19 @@ interface NotificationLogDao {
     @Query("UPDATE notifications SET isRead = 1 WHERE isRead = 0")
     suspend fun markAllRead()
 
+    /** Ungelesene Einträge, deren `refKey` mit [prefix] beginnt. */
+    @Query("SELECT id, refKey FROM notifications WHERE isRead = 0 AND refKey LIKE :prefix || '%'")
+    suspend fun unreadWithRefPrefix(prefix: String): List<NotificationRefRow>
+
+    @Query("UPDATE notifications SET isRead = 1 WHERE id IN (:ids)")
+    suspend fun markReadIds(ids: List<Long>)
+
     @Query("DELETE FROM notifications WHERE id = :id")
     suspend fun delete(id: Long)
 
     @Query("DELETE FROM notifications WHERE firedAt < :cutoffMillis")
     suspend fun pruneOlderThan(cutoffMillis: Long)
 }
+
+/** Schmale Projektion für das Abgleichen von Einträgen über ihren `refKey`. */
+data class NotificationRefRow(val id: Long, val refKey: String)

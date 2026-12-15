@@ -36,6 +36,7 @@ import de.transio.hiuni.ui.responsive.AdaptiveScaffold
 import de.transio.hiuni.ui.responsive.LocalWindowSizeClass
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import de.transio.hiuni.core.security.MailUnlockSession
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -46,6 +47,7 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var notificationDeepLink: NotificationDeepLinkController
     @Inject lateinit var widgetDeepLink: WidgetDeepLinkController
     @Inject lateinit var settingsDataStore: SettingsDataStore
+    @Inject lateinit var mailUnlockSession: MailUnlockSession
 
     private val nfcAdapter by lazy { NfcAdapter.getDefaultAdapter(this) }
 
@@ -120,6 +122,16 @@ class MainActivity : FragmentActivity() {
                 if (active) enableNfcDispatch() else disableNfcDispatch()
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        mailUnlockSession.onAppForegrounded()
+    }
+
+    override fun onStop() {
+        if (!isChangingConfigurations) mailUnlockSession.onAppBackgrounded()
+        super.onStop()
     }
 
     override fun onPause() {

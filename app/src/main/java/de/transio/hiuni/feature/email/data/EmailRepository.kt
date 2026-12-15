@@ -12,6 +12,7 @@ import de.transio.hiuni.core.common.AppResult
 import de.transio.hiuni.core.common.runCatchingApp
 import de.transio.hiuni.core.datastore.SettingsDataStore
 import de.transio.hiuni.core.notifications.data.NotificationKind
+import de.transio.hiuni.core.notifications.data.NotificationLogRepository
 import de.transio.hiuni.core.notifications.NotificationPresenter
 import de.transio.hiuni.di.ApplicationScope
 import de.transio.hiuni.di.IoDispatcher
@@ -115,6 +116,7 @@ class EmailRepositoryImpl @Inject constructor(
     private val smtp: SmtpClient,
     private val settings: SettingsDataStore,
     private val presenter: NotificationPresenter,
+    private val notificationLog: NotificationLogRepository,
     private val flagStore: PendingMailFlagStore,
     @ApplicationContext private val context: Context,
     @IoDispatcher private val io: CoroutineDispatcher,
@@ -296,20 +298,32 @@ class EmailRepositoryImpl @Inject constructor(
     }
 
     /**
-     * Räumt angezeigte „Neue E-Mail"-Mitteilungen ab: stehen bleiben nur Meldungen
-     * für Mails, die lokal ungelesen im Posteingang liegen und die der Server beim
-     * letzten Abgleich nicht als gelesen gemeldet hat ([serverReadUids]). Fällt die
-     * letzte Einzelmeldung weg, geht auch die Zusammenfassung. Wirft nie.
+     * Räumt „Neue E-Mail"-Mitteilungen ab: stehen bleiben nur Meldungen für Mails,
+     * die lokal ungelesen im Posteingang liegen und die der Server beim letzten
+     * Abgleich nicht als gelesen gemeldet hat ([serverReadUids]). Fällt die letzte
+     * Einzelmeldung weg, geht auch die Zusammenfassung. Die passenden Einträge im
+     * Push-Center werden als gelesen markiert, sonst blieben sie dort hervorgehoben,
+     * obwohl die Mail längst gelesen ist. Wirft nie.
      */
     private suspend fun reconcileMailNotifications(serverReadUids: Set<Long> = emptySet()) {
+        val keep = runCatching {
+            dao.unreadInboxUids(EmailEntity.FOLDER_INBOX).toSet() - serverReadUids
+        }.getOrElse {
+            Timber.w(it, "Ungelesene Mails ließen sich nicht lesen")
+            return
+        }
         runCatching {
             val active = presenter.activeNotificationIds()
-            if (active.none { MailNotificationPlanner.isMailId(it) || it == MailNotificationPlanner.SUMMARY_ID }) {
-                return@runCatching
+            if (active.any { MailNotificationPlanner.isMailId(it) || it == MailNotificationPlanner.SUMMARY_ID }) {
+                MailNotificationPlanner.idsToCancel(active, keep).forEach(presenter::dismiss)
             }
-            val keep = dao.unreadInboxUids(EmailEntity.FOLDER_INBOX).toSet() - serverReadUids
-            MailNotificationPlanner.idsToCancel(active, keep).forEach(presenter::dismiss)
         }.onFailure { Timber.w(it, "Mail-Mitteilungen ließen sich nicht abräumen") }
+        runCatching {
+            notificationLog.markReadMatching(MailNotificationPlanner.REF_PREFIX) { refKey ->
+                val uid = MailNotificationPlanner.uidFromRefKey(refKey)
+                uid != null && uid !in keep
+            }
+        }.onFailure { Timber.w(it, "Mail-Einträge im Push-Center ließen sich nicht abgleichen") }
     }
 
     override suspend fun findInboxMail(uid: Long): EmailEntity? =

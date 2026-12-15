@@ -3,6 +3,7 @@ package de.transio.hiuni.feature.email
 import android.content.Context
 import de.transio.hiuni.core.common.AppResult
 import de.transio.hiuni.core.datastore.SettingsDataStore
+import de.transio.hiuni.core.security.MailUnlockSession
 import de.transio.hiuni.core.search.SearchSelectionHolder
 import de.transio.hiuni.core.security.CredentialsManager
 import de.transio.hiuni.feature.calendar.data.CalendarRepository
@@ -55,7 +56,7 @@ class EmailViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun newVm() = EmailViewModel(repo, credentials, calendar, settings, context, SearchSelectionHolder())
+    private fun newVm() = EmailViewModel(repo, credentials, calendar, settings, context, SearchSelectionHolder(), MailUnlockSession())
 
     @Test
     fun `solange Room noch nicht geliefert hat, gilt das Postfach als nicht geladen`() = runTest {

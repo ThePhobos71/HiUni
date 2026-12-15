@@ -5,6 +5,9 @@ import de.transio.hiuni.core.datastore.SettingsDataStore
 import de.transio.hiuni.core.notifications.NotificationActionSpec
 import de.transio.hiuni.core.notifications.NotificationPresenter
 import de.transio.hiuni.core.notifications.data.NotificationKind
+import de.transio.hiuni.core.notifications.data.NotificationLogDao
+import de.transio.hiuni.core.notifications.data.NotificationLogRepositoryImpl
+import de.transio.hiuni.core.notifications.data.NotificationRefRow
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -30,6 +33,7 @@ class EmailRepositoryNotificationTest {
     private val imap = mockk<ImapClient>(relaxed = true)
     private val settings = mockk<SettingsDataStore>(relaxed = true)
     private val presenter = mockk<NotificationPresenter>(relaxed = true)
+    private val logDao = mockk<NotificationLogDao>(relaxed = true)
 
     private fun repo() = EmailRepositoryImpl(
         dao = dao,
@@ -37,6 +41,7 @@ class EmailRepositoryNotificationTest {
         smtp = mockk(relaxed = true),
         settings = settings,
         presenter = presenter,
+        notificationLog = NotificationLogRepositoryImpl(logDao),
         flagStore = mockk(relaxed = true),
         context = mockk<Context>(relaxed = true),
         io = Dispatchers.Unconfined,
@@ -179,14 +184,46 @@ class EmailRepositoryNotificationTest {
     }
 
     @Test
-    fun `ohne angezeigte Mail-Mitteilungen keine Datenbankabfrage`() = runBlocking {
+    fun `ohne angezeigte Mail-Mitteilungen wird nichts abgeraeumt`() = runBlocking {
         coEvery { dao.findByRowId(5L) } returns inbox(rowId = 5L, uid = 50L)
         every { presenter.activeNotificationIds() } returns setOf(4711)
 
         repo().markRead(5L, true)
 
-        coVerify(exactly = 0) { dao.unreadInboxUids(any()) }
         verify(exactly = 0) { presenter.dismiss(any()) }
+    }
+
+    @Test
+    fun `gelesene Mails gelten auch im Push-Center als gelesen`() = runBlocking {
+        // uid 50 gerade gelesen, uid 60 noch ungelesen, Eintrag 3 ohne UID (alt) bleibt.
+        coEvery { dao.findByRowId(5L) } returns inbox(rowId = 5L, uid = 50L)
+        coEvery { dao.unreadInboxUids(EmailEntity.FOLDER_INBOX) } returns listOf(60L)
+        coEvery { logDao.unreadWithRefPrefix(MailNotificationPlanner.REF_PREFIX) } returns listOf(
+            NotificationRefRow(1L, "email_uid:50"),
+            NotificationRefRow(2L, "email_uid:60"),
+            NotificationRefRow(3L, "email_uid:kaputt")
+        )
+        // Auch ohne angezeigte System-Mitteilung (z.B. schon weggewischt).
+        every { presenter.activeNotificationIds() } returns emptySet()
+
+        repo().markRead(5L, true)
+
+        coVerify(exactly = 1) { logDao.markReadIds(listOf(1L)) }
+    }
+
+    @Test
+    fun `Sync markiert auf dem Server gelesene Mails im Push-Center als gelesen`() = runBlocking {
+        coEvery { dao.knownUids(EmailEntity.FOLDER_INBOX) } returns listOf(1L, 2L)
+        coEvery { imap.fetchHeaders(any(), any(), any(), "INBOX") } returns listOf(header(1, read = true), header(2))
+        coEvery { dao.unreadInboxUids(EmailEntity.FOLDER_INBOX) } returns listOf(1L, 2L)
+        coEvery { logDao.unreadWithRefPrefix(MailNotificationPlanner.REF_PREFIX) } returns listOf(
+            NotificationRefRow(10L, "email_uid:1"),
+            NotificationRefRow(20L, "email_uid:2")
+        )
+
+        repo().refresh(force = true)
+
+        coVerify(exactly = 1) { logDao.markReadIds(listOf(10L)) }
     }
 
     private fun inbox(rowId: Long, uid: Long) = EmailEntity(

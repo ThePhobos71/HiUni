@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -225,7 +226,9 @@ fun EmailScreen(
             // FullWidthContent hebt den globalen 1100dp-Cap auf, sonst klebt das
             // Multi-Pane in der Mitte und verschwendet Rand-Pixel.
             FullWidthContent {
-                Row(modifier = Modifier.fillMaxSize().padding(padding)) {
+                // consumeWindowInsets: die Detail-Leiste rechts zieht die Statusleiste
+                // sonst ein zweites Mal ab, falls das äußere Padding sie schon enthält.
+                Row(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
                     Box(
                         modifier = Modifier
                             .weight(0.4f)
@@ -937,7 +940,10 @@ private fun EmailDetail(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(colors.surface)
-                    .padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
+                    // Wie HiUniTopBar: Fläche zieht bis unter die Statusleiste, die
+                    // Buttons beginnen erst darunter.
+                    .statusBarsPadding()
+                    .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {

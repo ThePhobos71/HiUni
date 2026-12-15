@@ -64,6 +64,7 @@ class EmailRepositoryFlagSyncTest {
             smtp = mockk(relaxed = true),
             settings = settings,
             presenter = mockk(relaxed = true),
+            notificationLog = mockk(relaxed = true),
             flagStore = flagStore,
             context = mockk<Context>(relaxed = true),
             io = dispatcher,
