@@ -422,7 +422,9 @@ fun AppNavGraph(
         pushComposable(Destination.AppUpdateSettings.ROUTE) {
             AppUpdateSettingsScreen(onBack = { navController.popBackStack() })
         }
-        tabComposable(Destination.About.route) { AboutScreen() }
+        tabComposable(Destination.About.route) {
+            AboutScreen(onOpenUpdates = { navController.navigate(Destination.AppUpdateSettings.ROUTE) })
+        }
         pushComposable(Destination.Profile.route) {
             ProfileScreen(
                 onNavigate = navigate,

@@ -33,6 +33,14 @@ val tickleApiKey: String = localProperties.getProperty("tickle.api.key")
     ?: System.getenv("TICKLE_API_KEY")
     ?: ""
 
+// Kurzer Git-Commit für die Über-Seite. Ohne Git (z.B. Quell-Archiv) bleibt er leer.
+val gitCommitShort: String = runCatching {
+    providers.exec {
+        commandLine("git", "rev-parse", "--short", "HEAD")
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim()
+}.getOrDefault("")
+
 // === Versionierung ===
 // Release-Builds bekommen die Version aus dem Git-Tag: CI setzt HIUNI_VERSION_NAME
 // (Gradle-Property `-PHIUNI_VERSION_NAME=1.4.2` oder gleichnamige Env-Variable) aus
@@ -113,6 +121,7 @@ android {
         buildConfigField("String", "TMDB_API_KEY", "\"$tmdbApiKey\"")
         buildConfigField("String", "TICKLE_SERVER_URL", "\"$tickleServerUrl\"")
         buildConfigField("String", "TICKLE_API_KEY", "\"$tickleApiKey\"")
+        buildConfigField("String", "GIT_COMMIT", "\"$gitCommitShort\"")
     }
 
     signingConfigs {
@@ -284,6 +293,9 @@ dependencies {
 
     // === iCalendar ===
     implementation(libs.biweekly)
+
+    // === QR-Code (Über-Seite: App weitergeben) ===
+    implementation(libs.zxing.core)
 
     // === Logging ===
     implementation(libs.timber)
