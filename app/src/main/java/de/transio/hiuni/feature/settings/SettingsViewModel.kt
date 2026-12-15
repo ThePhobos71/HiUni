@@ -129,9 +129,10 @@ class SettingsViewModel @Inject constructor(
         },
         // App-Icon-Variante in zweitem combine, weil das 5-Arg-Limit oben
         // schon erschöpft war. Merger setzt das Feld auf den frischen Wert.
-        settings.appIconVariant
-    ) { bundle, iconVariant ->
-        bundle.copy(appIconVariant = iconVariant)
+        settings.appIconVariant,
+        settings.mailNotificationShowContent
+    ) { bundle, iconVariant, showContent ->
+        bundle.copy(appIconVariant = iconVariant, mailNotificationShowContent = showContent)
     }
 
     /**
@@ -200,6 +201,7 @@ class SettingsViewModel @Inject constructor(
             mailSwipeLeftAction = appearance.swipeLeft,
             themeMode = appearance.theme,
             mailRequiresBiometric = appearance.mailRequiresBiometric,
+            mailNotificationShowContent = appearance.mailNotificationShowContent,
             mailDeleteLocalOnly = appearance.mailDeleteLocalOnly,
             appIconVariant = appearance.appIconVariant,
             firstSemester = firstSem,
@@ -221,7 +223,8 @@ class SettingsViewModel @Inject constructor(
         val theme: ThemeMode,
         val mailRequiresBiometric: Boolean,
         val mailDeleteLocalOnly: Boolean,
-        val appIconVariant: String
+        val appIconVariant: String,
+        val mailNotificationShowContent: Boolean = false
     )
 
     private data class PushBundle(
@@ -273,6 +276,10 @@ class SettingsViewModel @Inject constructor(
     fun setAppIcon(variant: String) = viewModelScope.launch {
         appIconManager.setVariant(variant)
         _message.value = "App-Icon geändert. Launcher braucht ggf. einen Moment, bis das neue Symbol auftaucht."
+    }
+
+    fun setMailNotificationShowContent(enabled: Boolean) = viewModelScope.launch {
+        settings.setMailNotificationShowContent(enabled)
     }
 
     fun setMailRequiresBiometric(enabled: Boolean) = viewModelScope.launch {

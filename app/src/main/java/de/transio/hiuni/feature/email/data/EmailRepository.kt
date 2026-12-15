@@ -319,10 +319,18 @@ class EmailRepositoryImpl @Inject constructor(
             }
         }.onFailure { Timber.w(it, "Mail-Mitteilungen ließen sich nicht abräumen") }
         runCatching {
-            notificationLog.markReadMatching(MailNotificationPlanner.REF_PREFIX) { refKey ->
-                val uid = MailNotificationPlanner.uidFromRefKey(refKey)
-                uid != null && uid !in keep
-            }
+            // Erst die Einträge, dann die ungelesenen Mails frisch lesen: ein paralleler
+            // Sync legt die Mail-Zeile an, bevor er ihren Eintrag loggt. Jeder hier
+            // gefundene Eintrag hat seine Mail also schon in der zweiten Abfrage, eine
+            // gerade eingetroffene Mail wird nicht fälschlich als gelesen markiert.
+            val entries = notificationLog.unreadWithRefPrefix(MailNotificationPlanner.REF_PREFIX)
+            if (entries.isEmpty()) return@runCatching
+            val stillUnread = dao.unreadInboxUids(EmailEntity.FOLDER_INBOX).toSet() - serverReadUids
+            val ids = entries.filter { entry ->
+                val uid = MailNotificationPlanner.uidFromRefKey(entry.refKey)
+                uid != null && uid !in stillUnread
+            }.map { it.id }
+            if (ids.isNotEmpty()) notificationLog.markRead(ids)
         }.onFailure { Timber.w(it, "Mail-Einträge im Push-Center ließen sich nicht abgleichen") }
     }
 
@@ -466,9 +474,11 @@ class EmailRepositoryImpl @Inject constructor(
             // Aktions-Buttons nur ohne Mail-Sperre, siehe NotificationActionPlanner.mailActions.
             // Lässt sich die Einstellung nicht lesen, gilt die Sperre als aktiv.
             val mailLockEnabled = runCatching { settings.mailRequiresBiometric.first() }.getOrDefault(true)
+            val showContent = runCatching { settings.mailNotificationShowContent.first() }.getOrDefault(false)
             val posts = MailNotificationPlanner.posts(
                 freshUnread.map { MailNotice(it.uid, it.fromName, it.fromAddress, it.subject, it.receivedAt) },
-                mailLockEnabled
+                mailLockEnabled,
+                showContent
             )
             runCatching {
                 for (post in posts) {

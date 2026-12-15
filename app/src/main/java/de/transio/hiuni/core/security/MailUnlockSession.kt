@@ -1,5 +1,6 @@
 package de.transio.hiuni.core.security
 
+import android.os.SystemClock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,7 +21,8 @@ class MailUnlockSession(
     private val clock: () -> Long,
     private val relockAfterMillis: Long
 ) {
-    @Inject constructor() : this(System::currentTimeMillis, DEFAULT_RELOCK_AFTER_MILLIS)
+    // Monotone Uhr: ein Zurückstellen der Systemzeit darf die Sperre nicht aushebeln.
+    @Inject constructor() : this(SystemClock::elapsedRealtime, DEFAULT_RELOCK_AFTER_MILLIS)
 
     private val _isUnlocked = MutableStateFlow(false)
     val isUnlocked: StateFlow<Boolean> = _isUnlocked.asStateFlow()

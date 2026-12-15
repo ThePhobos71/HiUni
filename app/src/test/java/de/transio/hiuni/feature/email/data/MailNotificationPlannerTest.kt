@@ -76,6 +76,14 @@ class MailNotificationPlannerTest {
     }
 
     @Test
+    fun `mit Mail-Sperre und freigegebenem Inhalt Absender und Betreff, aber keine Aktionen`() {
+        val post = MailNotificationPlanner.posts(listOf(notice(1)), mailLockEnabled = true, showContentWhenLocked = true).single()
+        assertEquals("Prüfungsamt", post.title)
+        assertEquals("Betreff 1", post.body)
+        assertTrue(post.actions.isEmpty())
+    }
+
+    @Test
     fun `mit Mail-Sperre keine Aktionen`() {
         val post = MailNotificationPlanner.posts(listOf(notice(5)), mailLockEnabled = true).single()
         assertTrue(post.actions.isEmpty())

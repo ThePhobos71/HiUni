@@ -146,6 +146,13 @@ class SettingsDataStore @Inject constructor(
         .map { it[KEY_MAIL_REQUIRES_BIOMETRIC] ?: false }
 
     /**
+     * Wenn `true`, zeigen Neue-Mail-Mitteilungen Absender und Betreff auch bei
+     * aktiver Mail-Sperre. Default `false`: mit Sperre verrät die Meldung nichts.
+     */
+    val mailNotificationShowContent: Flow<Boolean> = dataStore.data
+        .map { it[KEY_MAIL_NOTIFICATION_SHOW_CONTENT] ?: false }
+
+    /**
      * Wenn `true`, löscht Swipe-Delete die Mail nur lokal (isHiddenLocally-Flag);
      * der IMAP-Server behält sie. Sinnvoll wenn der User Mails auf mehreren
      * Geräten nutzt und nur die App-Sicht aufräumen will.
@@ -376,6 +383,10 @@ class SettingsDataStore @Inject constructor(
         dataStore.edit { it[KEY_MAIL_REQUIRES_BIOMETRIC] = enabled }
     }
 
+    suspend fun setMailNotificationShowContent(enabled: Boolean) {
+        dataStore.edit { it[KEY_MAIL_NOTIFICATION_SHOW_CONTENT] = enabled }
+    }
+
     suspend fun setMailDeleteLocalOnly(enabled: Boolean) {
         dataStore.edit { it[KEY_MAIL_DELETE_LOCAL_ONLY] = enabled }
     }
@@ -527,6 +538,7 @@ class SettingsDataStore @Inject constructor(
         private val KEY_FIRST_SEMESTER = stringPreferencesKey("first_semester")
         private val KEY_MAIL_REQUIRES_BIOMETRIC = booleanPreferencesKey("mail_requires_biometric")
         private val KEY_MAIL_DELETE_LOCAL_ONLY = booleanPreferencesKey("mail_delete_local_only")
+        private val KEY_MAIL_NOTIFICATION_SHOW_CONTENT = booleanPreferencesKey("mail_notification_show_content")
         // Schlüssel-Strings bewusst noch mit "mail_"-Präfix: der Push-Sync war
         // ursprünglich reiner Mail-Push, so bleiben bestehende Werte erhalten.
         private val KEY_PUSH_SYNC_ENABLED = booleanPreferencesKey("mail_push_enabled")

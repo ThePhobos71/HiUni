@@ -45,6 +45,7 @@ data class SettingsUiState(
     val mailSwipeLeftAction: MailSwipeAction = MailSwipeAction.DEFAULT_LEFT,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val mailRequiresBiometric: Boolean = false,
+    val mailNotificationShowContent: Boolean = false,
     val mailDeleteLocalOnly: Boolean = false,
     /** Master-Schalter für Push-Sync via FCM (Tickle-Server). */
     val pushSyncEnabled: Boolean = false,

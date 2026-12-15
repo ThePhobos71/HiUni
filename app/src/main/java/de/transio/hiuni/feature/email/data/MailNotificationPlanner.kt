@@ -73,24 +73,31 @@ object MailNotificationPlanner {
     /**
      * Mitteilungen für die beim Sync neu eingetroffenen, ungelesenen Mails, die
      * neuesten zuerst, höchstens [MAX_INDIVIDUAL]. Aktionen wie bisher nur ohne
-     * Mail-Sperre (siehe [NotificationActionPlanner.mailActions]).
+     * Mail-Sperre (siehe [NotificationActionPlanner.mailActions]). Absender und
+     * Betreff verbirgt die Sperre nur, solange [showContentWhenLocked] aus ist.
      */
-    fun posts(freshUnread: List<MailNotice>, mailLockEnabled: Boolean): List<MailPost> =
-        freshUnread
+    fun posts(
+        freshUnread: List<MailNotice>,
+        mailLockEnabled: Boolean,
+        showContentWhenLocked: Boolean = false
+    ): List<MailPost> {
+        val hideContent = mailLockEnabled && !showContentWhenLocked
+        return freshUnread
             .sortedWith(compareByDescending<MailNotice> { it.receivedAt }.thenByDescending { it.uid })
             .take(MAX_INDIVIDUAL)
             .map { mail ->
                 MailPost(
                     uid = mail.uid,
                     systemId = systemIdFor(mail.uid),
-                    // Mit Mail-Sperre verrät die Meldung nichts über die Mail: sie steht
-                    // auf dem Sperrbildschirm und im Push-Center, beides ohne Sperre.
-                    title = if (mailLockEnabled) {
+                    // Mit Mail-Sperre verrät die Meldung standardmäßig nichts über die
+                    // Mail: sie steht auf dem Sperrbildschirm und im Push-Center, beides
+                    // ohne Sperre. Wer den Inhalt sehen will, schaltet ihn frei.
+                    title = if (hideContent) {
                         LOCKED_TITLE
                     } else {
                         mail.fromName?.takeIf { it.isNotBlank() } ?: mail.fromAddress
                     },
-                    body = if (mailLockEnabled) {
+                    body = if (hideContent) {
                         LOCKED_BODY
                     } else {
                         mail.subject.takeIf { it.isNotBlank() } ?: "(kein Betreff)"
@@ -99,6 +106,7 @@ object MailNotificationPlanner {
                     actions = NotificationActionPlanner.mailActions(listOf(mail.uid), mailLockEnabled)
                 )
             }
+    }
 
     /**
      * Welche der gerade angezeigten Mitteilungen ([activeIds], alle IDs der App) weg

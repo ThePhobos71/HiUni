@@ -94,7 +94,9 @@ fun MailSettingsScreen(
                 item {
                     MailBiometricCard(
                         enabled = state.mailRequiresBiometric,
-                        onToggle = { viewModel.setMailRequiresBiometric(it) }
+                        onToggle = { viewModel.setMailRequiresBiometric(it) },
+                        showContent = state.mailNotificationShowContent,
+                        onShowContentToggle = { viewModel.setMailNotificationShowContent(it) }
                     )
                 }
                 item {

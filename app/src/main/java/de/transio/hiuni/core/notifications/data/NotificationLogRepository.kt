@@ -17,12 +17,10 @@ interface NotificationLogRepository {
     ): Long
     suspend fun markRead(id: Long)
     suspend fun markAllRead()
-    /**
-     * Markiert ungelesene Einträge als gelesen, deren `refKey` mit [refKeyPrefix]
-     * beginnt und für die [shouldMarkRead] `true` liefert. So folgt das Push-Center
-     * dem Zustand der Quelle (z.B. eine inzwischen gelesene Mail).
-     */
-    suspend fun markReadMatching(refKeyPrefix: String, shouldMarkRead: (String) -> Boolean)
+    /** Ungelesene Einträge, deren `refKey` mit [refKeyPrefix] beginnt. */
+    suspend fun unreadWithRefPrefix(refKeyPrefix: String): List<NotificationRefRow>
+    /** Markiert die Einträge [ids] als gelesen. */
+    suspend fun markRead(ids: List<Long>)
     suspend fun delete(id: Long)
     /** Räumt Einträge älter als [olderThan] auf — typischerweise 30 Tage. */
     suspend fun prune(olderThan: Instant)
@@ -58,10 +56,10 @@ class NotificationLogRepositoryImpl @Inject constructor(
     override suspend fun markRead(id: Long) = dao.markRead(id)
     override suspend fun markAllRead() = dao.markAllRead()
 
-    override suspend fun markReadMatching(refKeyPrefix: String, shouldMarkRead: (String) -> Boolean) {
-        val ids = dao.unreadWithRefPrefix(refKeyPrefix)
-            .filter { shouldMarkRead(it.refKey) }
-            .map { it.id }
+    override suspend fun unreadWithRefPrefix(refKeyPrefix: String): List<NotificationRefRow> =
+        dao.unreadWithRefPrefix(refKeyPrefix)
+
+    override suspend fun markRead(ids: List<Long>) {
         // In Häppchen, damit auch ein großer Rückstau unter dem SQLite-Variablenlimit bleibt.
         ids.chunked(500).forEach { dao.markReadIds(it) }
     }

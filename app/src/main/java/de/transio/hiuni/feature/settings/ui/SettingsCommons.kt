@@ -545,7 +545,9 @@ internal fun PushCenterCard(onTestNotification: () -> Unit, isTestRunning: Boole
 @Composable
 internal fun MailBiometricCard(
     enabled: Boolean,
-    onToggle: (Boolean) -> Unit
+    onToggle: (Boolean) -> Unit,
+    showContent: Boolean = false,
+    onShowContentToggle: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val availability = remember(context) {
@@ -559,6 +561,12 @@ internal fun MailBiometricCard(
     // Schutz von der Mail entfernen ohne Auth.
     val gatedToggle = de.transio.hiuni.core.security.rememberMailUnlockPrompt(
         onSuccess = { onToggle(!enabled) },
+        onError = { authError = it }
+    )
+    // Inhalte freizugeben lockert den Schutz, daher nur nach Entsperren. Wieder
+    // verbergen geht ohne.
+    val gatedShowContentToggle = de.transio.hiuni.core.security.rememberMailUnlockPrompt(
+        onSuccess = { onShowContentToggle(!showContent) },
         onError = { authError = it }
     )
     val subtitle = when {
@@ -588,6 +596,32 @@ internal fun MailBiometricCard(
                 enabled = canEnable || enabled,
                 onCheckedChange = { gatedToggle() }
             )
+        }
+        if (enabled) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = "Mitteilungen zeigen Absender und Betreff",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = if (showContent) "Auch auf dem Sperrbildschirm und im Push-Center lesbar"
+                        else "Mitteilung zeigt nur „Neue E-Mail“",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = HiUniColors.semantics.onSurfaceMuted
+                    )
+                }
+                Switch(
+                    checked = showContent,
+                    onCheckedChange = { checked ->
+                        if (checked) gatedShowContentToggle() else onShowContentToggle(false)
+                    }
+                )
+            }
         }
         authError?.let { msg ->
             Text(
