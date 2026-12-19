@@ -64,10 +64,11 @@ class MailFolderSync @Inject constructor(
             Timber.w("Ordnerliste vom Server ist leer, lokale Ordner bleiben unverändert")
             return@withLock
         }
-        val sentPath = runCatching { imap.discoverSentFolder() }
-            .onFailure { Timber.w(it, "Gesendet-Ordner nicht ermittelbar") }.getOrNull()
-        val archivePath = runCatching { imap.discoverArchiveFolder() }
-            .onFailure { Timber.w(it, "Archiv-Ordner nicht ermittelbar") }.getOrNull()
+        // Gesendet und Archiv aus derselben Liste bestimmen statt über eigene Discovery-
+        // Verbindungen: deren Fehler sähe aus wie "kein solcher Ordner", und "Gesendet"
+        // würde bis zum nächsten Abruf als normaler Ordner doppelt geladen.
+        val sentPath = MailFolderRules.sentPathIn(infos)
+        val archivePath = MailFolderRules.archivePathIn(infos)
         val appHasArchived = emailDao.archivedCount() > 0
 
         val roles = infos.associate { it.path to MailFolderRules.roleOf(it, sentPath, archivePath, appHasArchived) }
@@ -143,6 +144,8 @@ class MailFolderSync @Inject constructor(
                 }
             }
         }
+        // Auch ohne erfolgreichen Ordner setzen: ab dann greift für noch nie abgeglichene
+        // Ordner die discoveredAt-Regel, alte Mails bleiben also trotzdem still.
         if (!initialized) settings.setMailFoldersInitialized(true)
         FolderSyncOutcome(newUnread, serverReadKeys)
     }

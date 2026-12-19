@@ -281,4 +281,24 @@ class EmailRepositoryNotificationTest {
         coVerify(exactly = 1) { imap.syncFolders(any(), any()) }
         coVerify { settings.setLastEmailSyncEpoch(any()) }
     }
+
+    @Test
+    fun ordner_sync_abbruch_wird_nicht_verschluckt() = runBlocking {
+        coEvery { dao.knownUids(EmailEntity.FOLDER_INBOX) } returns listOf(1L)
+        coEvery { imap.fetchHeaders(any(), any(), any(), "INBOX") } returns listOf(header(1))
+        coEvery { folderDao.all() } returns listOf(
+            MailFolderEntity(
+                path = "Projekte", displayName = "Projekte", parentPath = null, depth = 0,
+                role = MailFolderRole.NORMAL, selectable = true, synced = true, notify = true,
+                showInInbox = false, uidValidity = null, uidNext = null, messageCount = null,
+                unreadCount = 0, lastSyncedAt = null, discoveredAt = 0L, sortIndex = 0
+            )
+        )
+        coEvery { imap.syncFolders(any(), any()) } throws kotlinx.coroutines.CancellationException("abgebrochen")
+
+        val result = repo().refresh(force = true)
+
+        // Ein Abbruch darf nicht als "Ordner-Sync fehlgeschlagen" geschluckt werden.
+        assertTrue(result is AppResult.Failure)
+    }
 }

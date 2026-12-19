@@ -135,6 +135,22 @@ object MailFolderRules {
             .take(limit)
             .map { it.first }
 
+    /**
+     * Gesendet-Ordner aus einer schon geholten Liste, nach denselben Regeln wie
+     * `ImapClient.discoverSentFolder`: SPECIAL-USE `\Sent`, sonst Name in fester Reihenfolge.
+     * `null`, wenn keiner passt.
+     */
+    fun sentPathIn(folders: List<ServerFolderInfo>): String? =
+        pathIn(folders, "\\sent", listOf("Sent", "Gesendet", "INBOX.Sent", "Sent Items"))
+
+    /** Archiv-Ordner aus einer schon geholten Liste, Regeln wie `ImapClient.discoverArchiveFolder`. */
+    fun archivePathIn(folders: List<ServerFolderInfo>): String? =
+        pathIn(folders, "\\archive", listOf("Archive", "Archiv", "INBOX.Archive", "INBOX.Archiv"))
+
+    private fun pathIn(folders: List<ServerFolderInfo>, attribute: String, names: List<String>): String? =
+        folders.firstOrNull { attribute in it.attributes }?.path
+            ?: names.firstNotNullOfOrNull { name -> folders.firstOrNull { it.path.equals(name, ignoreCase = true) }?.path }
+
     private fun lastSegment(path: String): String =
         path.substring(path.indexOfLast { it == '/' || it == '.' } + 1)
 }

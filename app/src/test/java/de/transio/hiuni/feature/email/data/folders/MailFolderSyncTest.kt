@@ -40,8 +40,6 @@ class MailFolderSyncTest {
     init {
         every { settings.mailFoldersInitialized } returns flowOf(true)
         every { settings.mailFolderListFetchedAt } returns flowOf(0L)
-        coEvery { imap.discoverSentFolder(any(), any()) } returns null
-        coEvery { imap.discoverArchiveFolder(any(), any()) } returns null
         coEvery { emailDao.archivedCount() } returns 0
         coEvery { emailDao.knownUids(any()) } returns emptyList()
     }
@@ -168,7 +166,6 @@ class MailFolderSyncTest {
     @Test
     fun archiv_name_ohne_attribut_wird_synchronisiert() = runBlocking {
         coEvery { imap.listFolders(any(), any()) } returns listOf(info("INBOX"), info("Archiv"))
-        coEvery { imap.discoverArchiveFolder(any(), any()) } returns "Archiv"
         coEvery { emailDao.archivedCount() } returns 0
         coEvery { folderDao.all() } returns emptyList()
         val saved = slot<List<MailFolderEntity>>()
@@ -279,5 +276,35 @@ class MailFolderSyncTest {
 
         assertEquals(listOf(FolderSyncRequest("Papierkorb", null, forceFetch = true)), requests.captured)
         coVerify { emailDao.upsert(match { list -> list.single().folder == "srv:Papierkorb" }) }
+    }
+
+    @Test
+    fun gesendet_und_archiv_ohne_attribut_kommen_aus_der_liste_ohne_extra_abfrage() = runBlocking {
+        coEvery { emailDao.archivedCount() } returns 3
+        coEvery { imap.listFolders(any(), any()) } returns
+            listOf(info("INBOX"), info("Gesendet"), info("Archiv"), info("Projekte"))
+        coEvery { folderDao.all() } returns emptyList()
+        val saved = slot<List<MailFolderEntity>>()
+        coEvery { folderDao.upsertAll(capture(saved)) } returns Unit
+
+        sync.refreshFolderList(force = true)
+
+        assertEquals(listOf("Projekte"), saved.captured.map { it.path })
+        // Keine eigenen Discovery-Verbindungen, die einzeln scheitern könnten.
+        coVerify(exactly = 0) { imap.discoverSentFolder(any(), any()) }
+        coVerify(exactly = 0) { imap.discoverArchiveFolder(any(), any()) }
+    }
+
+    @Test
+    fun fehler_beim_ordnerabruf_aendert_nichts() = runBlocking {
+        coEvery { imap.listFolders(any(), any()) } throws RuntimeException("offline")
+        coEvery { folderDao.all() } returns listOf(folder("A"))
+
+        runCatching { sync.refreshFolderList(force = true) }
+
+        coVerify(exactly = 0) { folderDao.upsertAll(any()) }
+        coVerify(exactly = 0) { folderDao.deleteNotIn(any()) }
+        coVerify(exactly = 0) { emailDao.deleteFolder(any()) }
+        coVerify(exactly = 0) { settings.setMailFolderListFetchedAt(any()) }
     }
 }

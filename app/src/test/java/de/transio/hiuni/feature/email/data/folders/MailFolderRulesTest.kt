@@ -78,4 +78,17 @@ class MailFolderRulesTest {
         assertEquals(40, order.size)
         assertTrue(order.take(22).all { it.removePrefix("F").toInt() % 2 == 0 })
     }
+
+    @Test
+    fun sentPathIn_attribut_vor_namen_sonst_name_sonst_null() {
+        assertEquals("Mein Ausgang", MailFolderRules.sentPathIn(listOf(info("Sent"), info("Mein Ausgang", setOf("\\sent")))))
+        assertEquals("Gesendet", MailFolderRules.sentPathIn(listOf(info("INBOX"), info("Gesendet"))))
+        assertEquals(null, MailFolderRules.sentPathIn(listOf(info("INBOX"))))
+    }
+
+    @Test
+    fun archivePathIn_findet_archiv_per_name() {
+        assertEquals("Archiv", MailFolderRules.archivePathIn(listOf(info("INBOX"), info("Archiv"))))
+        assertEquals(null, MailFolderRules.archivePathIn(listOf(info("INBOX"))))
+    }
 }

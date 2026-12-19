@@ -681,19 +681,27 @@ class EmailRepositoryImpl @Inject constructor(
      * bekannten Ordner nicht verhindert.
      */
     private suspend fun syncServerFolders() {
-        runCatching { folderSync.refreshFolderList(force = false) }
-            .onFailure { Timber.w(it, "Ordnerliste nicht abrufbar") }
-        runCatching { folderSync.sync() }
-            .onSuccess { outcome ->
-                // Mitteilungen und Aufräumen für Ordner-Mails folgen gesondert; bis dahin
-                // nur protokollieren (nicht über die Posteingangs-Meldungen, deren IDs
-                // und Schlüssel nur die UID kennen).
-                Timber.i(
-                    "Ordner-Sync: ${outcome.newUnread.size} neu ungelesen, " +
-                        "${outcome.serverReadKeys.size} auf dem Server gelesen"
-                )
-            }
-            .onFailure { Timber.w(it, "Ordner-Sync fehlgeschlagen") }
+        try {
+            folderSync.refreshFolderList(force = false)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Timber.w(t, "Ordnerliste nicht abrufbar")
+        }
+        try {
+            val outcome = folderSync.sync()
+            // Mitteilungen und Aufräumen für Ordner-Mails folgen gesondert; bis dahin
+            // nur protokollieren (nicht über die Posteingangs-Meldungen, deren IDs
+            // und Schlüssel nur die UID kennen).
+            Timber.i(
+                "Ordner-Sync: ${outcome.newUnread.size} neu ungelesen, " +
+                    "${outcome.serverReadKeys.size} auf dem Server gelesen"
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Timber.w(t, "Ordner-Sync fehlgeschlagen")
+        }
     }
 
     private suspend fun prefetchBodies(limit: Int) {
