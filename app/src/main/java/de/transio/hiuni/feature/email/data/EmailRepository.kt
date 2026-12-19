@@ -215,11 +215,11 @@ class EmailRepositoryImpl @Inject constructor(
 
     private suspend fun resolveServerFolder(logicalFolder: String): String = when (logicalFolder) {
         EmailEntity.FOLDER_INBOX -> "INBOX"
-        EmailEntity.FOLDER_SENT -> sentServerFolder ?: run {
-            val resolved = imap.discoverSentFolder() ?: "Sent"
-            sentServerFolder = resolved
-            resolved
-        }
+        // Nur ein echter Fund wird gemerkt: ein kurzer Fehler bei der Suche soll nicht
+        // für den ganzen Prozess auf "Sent" festnageln.
+        EmailEntity.FOLDER_SENT -> sentServerFolder
+            ?: imap.discoverSentFolder()?.also { sentServerFolder = it }
+            ?: "Sent"
         EmailEntity.FOLDER_ARCHIVE -> archiveServerFolder ?: run {
             val resolved = imap.discoverArchiveFolder()
                 ?: error("Kein Archive-Folder auf Server verfügbar")
@@ -438,7 +438,29 @@ class EmailRepositoryImpl @Inject constructor(
         if (folderSync.needsLoadOnOpen(path)) folderSync.loadOnOpen(path)
     }
 
-    override suspend fun refreshFolders(force: Boolean) = folderSync.refreshFolderList(force)
+    /**
+     * Ein Archiv ohne `\Archive`-Attribut gilt erst als Archiv, wenn die App schon einmal
+     * archiviert hat. Steht es noch als normaler Server-Ordner in der Liste, würde der
+     * nächste Ordner-Sync die gerade archivierte Mail dort als neu melden. Deshalb die
+     * Liste sofort neu holen, Best-Effort: ein Fehler lässt das Archivieren gelingen.
+     */
+    private suspend fun refreshFolderListIfArchiveIsServerFolder(archive: String) {
+        try {
+            val listed = folderDao.all().any { it.path.equals(archive, ignoreCase = true) }
+            if (listed) folderSync.refreshFolderList(force = true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Timber.w(t, "Ordnerliste nach dem Archivieren nicht abrufbar")
+        }
+    }
+
+    override suspend fun refreshFolders(force: Boolean) {
+        folderSync.refreshFolderList(force)
+        // Ein erzwungener Abruf kann Ordner samt Mails entfernen: deren Mitteilungen und
+        // Push-Center-Einträge sollen nicht bis zum nächsten refresh() stehen bleiben.
+        if (force) reconcileMailNotifications()
+    }
 
     override suspend fun setFolderNotify(path: String, value: Boolean) = folderDao.setNotify(path, value)
 
@@ -792,6 +814,7 @@ class EmailRepositoryImpl @Inject constructor(
         // ist der lokale Marker die einzige Quelle für "diese Mail ist archiviert".
         dao.markFolderByRowId(email.rowId, EmailEntity.FOLDER_ARCHIVE)
         Timber.i("archiveEmail rowId=${email.rowId} uid=${email.uid} ${email.folder} -> $archive done")
+        refreshFolderListIfArchiveIsServerFolder(archive)
         reconcileMailNotifications()
     }
 }

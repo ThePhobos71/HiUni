@@ -417,4 +417,50 @@ class EmailRepositoryNotificationTest {
         verify(exactly = 1) { presenter.dismiss(folderId(5L)) }
         verify(exactly = 0) { presenter.dismiss(mailId(1L)) }
     }
+
+    @Test
+    fun erstes_archivieren_in_ordner_ohne_attribut_holt_die_ordnerliste_neu() = runBlocking {
+        // "Archive" steht noch als normaler Server-Ordner in der Liste: ohne neuen Abruf
+        // würde die gerade archivierte Mail dort als neu gemeldet.
+        coEvery { imap.discoverArchiveFolder() } returns "Archive"
+        coEvery { folderDao.all() } returns listOf(seFolder.copy(path = "Archive", displayName = "Archive", parentPath = null, depth = 0))
+
+        repo().archiveEmail(inbox(rowId = 5L, uid = 50L))
+
+        coVerify(exactly = 1) { imap.listFolders(any(), any()) }
+    }
+
+    @Test
+    fun archivieren_ohne_archiv_in_der_ordnerliste_fragt_die_liste_nicht_ab() = runBlocking {
+        coEvery { imap.discoverArchiveFolder() } returns "Archive"
+        coEvery { folderDao.all() } returns listOf(seFolder)
+
+        repo().archiveEmail(inbox(rowId = 5L, uid = 50L))
+
+        coVerify(exactly = 0) { imap.listFolders(any(), any()) }
+    }
+
+    @Test
+    fun ordnerliste_neu_laden_raeumt_mitteilungen_verschwundener_ordner_ab() = runBlocking {
+        coEvery { dao.unreadKeys() } returns emptyList()
+        every { presenter.activeNotificationIds() } returns setOf(folderId(5L))
+
+        repo().refreshFolders(force = true)
+
+        verify(exactly = 1) { presenter.dismiss(folderId(5L)) }
+    }
+
+    @Test
+    fun fehlgeschlagene_gesendet_suche_wird_nicht_gemerkt() = runBlocking {
+        every { settings.mailDeleteLocalOnly } returns flowOf(false)
+        coEvery { imap.discoverSentFolder() } returnsMany listOf(null, "Gesendet")
+        val sent = inbox(rowId = 5L, uid = 50L).copy(folder = EmailEntity.FOLDER_SENT)
+        val repo = repo()
+
+        repo.deleteEmail(sent)
+        repo.deleteEmail(sent)
+
+        coVerify(exactly = 1) { imap.deleteByUid(50L, "Sent", any(), any()) }
+        coVerify(exactly = 1) { imap.deleteByUid(50L, "Gesendet", any(), any()) }
+    }
 }
