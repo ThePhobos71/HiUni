@@ -172,6 +172,7 @@ LSF / Stud.IP hängen hinter CAS-SSO. **Status:** CAS-SSO ist inzwischen impleme
 | Posteingang sortieren | ✅ | `MailCategorizer` (regelbasiert über den Absender, JVM-getestet): Filter-Chips Alle/Persönlich/Rundmails/Systeme im Posteingang. Einstellung „Rundmails ohne Mitteilung“ (Standard an) |
 | Mail-Sperre pro Sitzung | ✅ | `MailUnlockSession`: einmal entsperrt bleibt die Mail offen, erneut gesperrt erst nach mehr als 5 Min im Hintergrund |
 | Zeichensatz windows-1252 | ✅ | `MailTextDecoder`: iso-8859-1 wie im WHATWG-Standard als windows-1252 (€, Halbgeviertstrich), alte Cache-Texte werden beim Lesen repariert |
+| Server-Ordner | ✅ | `MailFolderSync` + `mail_folders` (Room): Ordnerliste per IMAP LIST, eigene Ordner werden mit dem Posteingang im Hintergrund abgeglichen (STATUS-Vergleich, höchstens 40, Ordner mit Mitteilungen zuerst); Papierkorb, Spam und Entwürfe laden erst beim Öffnen. Pille „Ordner“ mit Zahl der ungelesenen Mails in Ordnern mit Mitteilungen öffnet `MailFolderSheet`: Unterordner eingerückt, Ungelesen-Zahl, Glocke schaltet Mitteilungen (Standard an für eigene Ordner), Menü „Im Posteingang zeigen“ mischt die Ordner-Mails mit Ordner-Etikett in den Posteingang, Pull-to-Refresh holt die Liste neu. Ordner-Ansicht ohne Kategorie-Chips und ohne Archivieren-Wischgeste |
 
 ### Aufgaben (Todos)
 

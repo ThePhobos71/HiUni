@@ -99,6 +99,7 @@ import de.transio.hiuni.feature.email.data.MailCategory
 import de.transio.hiuni.feature.email.EmailViewModel
 import de.transio.hiuni.feature.email.MailSwipeAction
 import de.transio.hiuni.feature.email.data.EmailEntity
+import de.transio.hiuni.feature.email.data.folders.MailFolderRules
 import de.transio.hiuni.ui.responsive.FullWidthContent
 import de.transio.hiuni.ui.responsive.LocalWindowSizeClass
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
@@ -316,9 +317,22 @@ private fun EmailInboxPane(
             onSelectCategory = viewModel::selectCategory,
             onOpenSearch = viewModel::openSearch,
             onCloseSearch = viewModel::closeSearch,
-            onQueryChange = viewModel::setSearchQuery
+            onQueryChange = viewModel::setSearchQuery,
+            onOpenFolders = viewModel::openFolderSheet
         )
         HorizontalDivider(color = colors.outline.copy(alpha = 0.3f))
+        if (state.isFolderSheetOpen) {
+            MailFolderSheet(
+                folders = state.folders,
+                activePath = state.serverFolderPath,
+                isRefreshing = state.isRefreshingFolders,
+                onDismiss = viewModel::closeFolderSheet,
+                onOpenFolder = viewModel::selectServerFolder,
+                onToggleNotify = viewModel::setFolderNotify,
+                onToggleShowInInbox = viewModel::setFolderShowInInbox,
+                onRefresh = { viewModel.refreshFolders() }
+            )
+        }
         PullToRefreshBox(
             isRefreshing = state.isRefreshing,
             onRefresh = { viewModel.refresh(force = true) },
@@ -348,16 +362,25 @@ private fun EmailInboxPane(
                 if (state.isSearchActive) {
                     EmptySearchState(query = state.searchQuery)
                 } else {
-                    EmptyInboxState(folder = state.folder, category = state.category)
+                    EmptyInboxState(
+                        folder = state.folder,
+                        category = state.category,
+                        serverFolderTitle = state.serverFolderTitle
+                    )
                 }
             } else {
                 var pendingDelete by remember { mutableStateOf<EmailEntity?>(null) }
+                // Ordner-Etikett nur in der Posteingangs-Ansicht, wo Ordner-Mails mit
+                // "Im Posteingang zeigen" zwischen den INBOX-Mails stehen.
+                val showFolderLabel = state.serverFolderPath == null && state.folder == EmailFolder.INBOX
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
                     items(state.emails, key = { it.rowId }) { email ->
                         SwipeableEmailRow(
                             email = email,
                             rightAction = state.swipeRightAction,
                             leftAction = state.swipeLeftAction,
+                            canArchive = state.canArchive(email),
+                            folderLabel = if (showFolderLabel) folderLabelOf(email) else null,
                             onClick = { viewModel.openEmail(email) },
                             onArchive = { viewModel.archiveEmail(email) },
                             onRequestDelete = { pendingDelete = email },
@@ -423,10 +446,12 @@ private fun EmailHeader(
     onSelectCategory: (MailCategory?) -> Unit,
     onOpenSearch: () -> Unit,
     onCloseSearch: () -> Unit,
-    onQueryChange: (String) -> Unit
+    onQueryChange: (String) -> Unit,
+    onOpenFolders: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val semantics = HiUniColors.semantics
+    val inServerFolder = state.serverFolderPath != null
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -447,7 +472,7 @@ private fun EmailHeader(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = when (state.folder) {
+                        text = state.serverFolderTitle ?: when (state.folder) {
                             EmailFolder.INBOX -> "Posteingang"
                             EmailFolder.SENT -> "Gesendet"
                             EmailFolder.ARCHIVE -> "Archiv"
@@ -459,9 +484,10 @@ private fun EmailHeader(
                     if (state.hasCredentials) {
                         // In Sent/Archiv ist "ungelesen" semantisch leer (eigene/abgelegte Mails) — zeige nur Anzahl.
                         Text(
-                            text = when (state.folder) {
-                                EmailFolder.SENT -> "${state.emails.size} gesendet"
-                                EmailFolder.ARCHIVE -> "${state.emails.size} archiviert"
+                            text = when {
+                                inServerFolder -> "${state.unreadCount} ungelesen · ${state.emails.size} insgesamt"
+                                state.folder == EmailFolder.SENT -> "${state.emails.size} gesendet"
+                                state.folder == EmailFolder.ARCHIVE -> "${state.emails.size} archiviert"
                                 else -> "${state.unreadCount} ungelesen · ${state.emails.size} insgesamt"
                             },
                             style = MaterialTheme.typography.bodyMedium,
@@ -501,28 +527,35 @@ private fun EmailHeader(
         ) {
             FolderPill(
                 label = "Posteingang",
-                active = state.folder == EmailFolder.INBOX,
+                active = !inServerFolder && state.folder == EmailFolder.INBOX,
                 onClick = { onSelectFolder(EmailFolder.INBOX) }
             )
             FolderPill(
                 label = "Gesendet",
-                active = state.folder == EmailFolder.SENT,
+                active = !inServerFolder && state.folder == EmailFolder.SENT,
                 onClick = { onSelectFolder(EmailFolder.SENT) }
             )
             FolderPill(
                 label = "Archiv",
-                active = state.folder == EmailFolder.ARCHIVE,
+                active = !inServerFolder && state.folder == EmailFolder.ARCHIVE,
                 onClick = { onSelectFolder(EmailFolder.ARCHIVE) }
             )
             FolderPill(
                 label = "Markiert",
-                active = state.folder == EmailFolder.STARRED,
+                active = !inServerFolder && state.folder == EmailFolder.STARRED,
                 onClick = { onSelectFolder(EmailFolder.STARRED) }
+            )
+            // Server-Ordner: Zahl = ungelesene Mails in Ordnern mit Mitteilungen.
+            FolderPill(
+                label = if (state.folderUnreadBadge > 0) "Ordner ${state.folderUnreadBadge}" else "Ordner",
+                active = inServerFolder,
+                onClick = onOpenFolders,
+                clickLabel = "Ordnerliste öffnen"
             )
         }
         // Grobe Sortierung nur im Posteingang: Gesendet/Archiv/Markiert sind schon
         // gefiltert genug. Kleiner als die Ordner-Pillen, damit die Ebenen lesbar bleiben.
-        if (state.folder == EmailFolder.INBOX) {
+        if (state.folder == EmailFolder.INBOX && !inServerFolder) {
             Spacer(Modifier.height(8.dp))
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -629,14 +662,19 @@ private fun EmailSearchBar(
 }
 
 @Composable
-private fun FolderPill(label: String, active: Boolean, onClick: () -> Unit) {
+private fun FolderPill(
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    clickLabel: String = "Ordner „$label“ auswählen"
+) {
     val colors = MaterialTheme.colorScheme
     val semantics = HiUniColors.semantics
     Surface(
         color = if (active) colors.primaryContainer else semantics.surfaceAlt,
         shape = RoundedCornerShape(HiUniRadii.tile),
         modifier = Modifier
-            .clickable(onClickLabel = "Ordner „$label“ auswählen", onClick = onClick)
+            .clickable(onClickLabel = clickLabel, onClick = onClick)
             .semantics { role = Role.Button }
     ) {
         Text(
@@ -688,8 +726,20 @@ private fun EmptyAuthState() {
 }
 
 @Composable
-private fun EmptyInboxState(folder: EmailFolder, category: MailCategory? = null) {
+private fun EmptyInboxState(
+    folder: EmailFolder,
+    category: MailCategory? = null,
+    serverFolderTitle: String? = null
+) {
     val semantics = HiUniColors.semantics
+    if (serverFolderTitle != null) {
+        de.transio.hiuni.core.design.components.EmptyState(
+            containerColor = semantics.surfaceAlt,
+            title = "Keine Mails in „$serverFolderTitle“.",
+            secondaryBody = "Pull-to-Refresh holt aktuelle Mails vom Server."
+        )
+        return
+    }
     // Im Archive ist die Hint-Text relevanter als die Pull-to-Refresh-Phrase —
     // archivierte Mails werden lokal per Swipe abgelegt, nicht durch Server-Pull.
     if (folder == EmailFolder.ARCHIVE) {
@@ -734,6 +784,8 @@ private fun SwipeableEmailRow(
     email: EmailEntity,
     rightAction: MailSwipeAction,
     leftAction: MailSwipeAction,
+    canArchive: Boolean,
+    folderLabel: String?,
     onClick: () -> Unit,
     onArchive: () -> Unit,
     onRequestDelete: () -> Unit,
@@ -743,6 +795,9 @@ private fun SwipeableEmailRow(
 ) {
     val semantics = HiUniColors.semantics
     val haptics = LocalHapticFeedback.current
+    // Archivieren hängt an INBOX-UIDs: für alle anderen Mails ist die Geste aus.
+    val rightAction = if (!canArchive && rightAction == MailSwipeAction.ARCHIVE) MailSwipeAction.NONE else rightAction
+    val leftAction = if (!canArchive && leftAction == MailSwipeAction.ARCHIVE) MailSwipeAction.NONE else leftAction
     val dispatch: (MailSwipeAction) -> Unit = { action ->
         // Haptik beim Committen der Swipe-Aktion (Muster: ReorderableGrid.kt) —
         // NONE bewegt nichts, daher keine Rückmeldung nötig.
@@ -815,9 +870,13 @@ private fun SwipeableEmailRow(
             }
         }
     ) {
-        EmailRow(email = email, onClick = onClick)
+        EmailRow(email = email, folderLabel = folderLabel, onClick = onClick)
     }
 }
+
+/** Ordnername (letzter Pfadteil) für Mails aus Server-Ordnern, sonst `null`. */
+private fun folderLabelOf(email: EmailEntity): String? =
+    MailFolderRules.pathFromStorageKey(email.folder)?.let { path -> MailFolderRules.lastSegment(path).ifEmpty { path } }
 
 private data class SwipeStyle(
     val background: Color,
@@ -838,7 +897,7 @@ private fun styleFor(
 }
 
 @Composable
-private fun EmailRow(email: EmailEntity, onClick: () -> Unit) {
+private fun EmailRow(email: EmailEntity, folderLabel: String? = null, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val semantics = HiUniColors.semantics
     Row(
@@ -905,15 +964,39 @@ private fun EmailRow(email: EmailEntity, onClick: () -> Unit) {
                     )
                 }
             }
-            Text(
-                text = email.subject.ifBlank { "(Kein Betreff)" },
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (email.isRead) FontWeight.Medium else FontWeight.Bold,
-                color = colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp)
-            )
+            Row(
+                modifier = Modifier.padding(top = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = email.subject.ifBlank { "(Kein Betreff)" },
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (email.isRead) FontWeight.Medium else FontWeight.Bold,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (folderLabel != null) {
+                    Surface(
+                        color = semantics.surfaceAlt,
+                        shape = RoundedCornerShape(HiUniRadii.tile)
+                    ) {
+                        Text(
+                            text = folderLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = semantics.onSurfaceMuted,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .widthIn(max = 120.dp)
+                                .padding(horizontal = 7.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+            }
             if (email.snippet.isNotBlank()) {
                 Text(
                     text = email.snippet,

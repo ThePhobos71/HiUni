@@ -4,6 +4,7 @@ import de.transio.hiuni.feature.email.data.EmailAttachment
 import de.transio.hiuni.feature.email.data.EmailEntity
 import de.transio.hiuni.feature.email.data.IcsInvite
 import de.transio.hiuni.feature.email.data.folders.MailFolderEntity
+import de.transio.hiuni.feature.email.data.folders.MailFolderRules
 
 enum class EmailFolder { INBOX, SENT, ARCHIVE, STARRED }
 
@@ -40,6 +41,11 @@ data class EmailUiState(
      * Während der Ordner beim Öffnen geladen wird, steht [isRefreshing] auf `true`.
      */
     val serverFolder: MailFolderEntity? = null,
+    /**
+     * Pfad des geöffneten Server-Ordners, direkt aus dem ViewModel. Anders als [serverFolder]
+     * auch gesetzt, wenn der Ordner (noch) nicht in der Ordnerliste steht. `null` = keine Ordner-Ansicht.
+     */
+    val serverFolderPath: String? = null,
     /** Alle Server-Ordner in Baum-Reihenfolge, für das Ordner-Sheet. */
     val folders: List<MailFolderEntity> = emptyList(),
     /** Summe der ungelesenen Mails über alle Ordner mit Mitteilungen. */
@@ -52,6 +58,10 @@ data class EmailUiState(
     val isLocked: Boolean get() = requiresBiometric && !isUnlocked
     val unreadCount: Int get() = emails.count { !it.isRead }
     val isSearchActive: Boolean get() = isSearchOpen && searchQuery.isNotBlank()
+
+    /** Anzeigename des geöffneten Server-Ordners, ohne Listeneintrag der letzte Pfadteil. */
+    val serverFolderTitle: String?
+        get() = serverFolder?.displayName ?: serverFolderPath?.let { path -> MailFolderRules.lastSegment(path).ifEmpty { path } }
 
     /** Archivieren per Wischgeste geht nur im Posteingang, nicht in Ordnern, Gesendet oder Archiv. */
     fun canArchive(email: EmailEntity): Boolean = email.folder == EmailEntity.FOLDER_INBOX

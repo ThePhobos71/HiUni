@@ -150,6 +150,33 @@ class EmailViewModelFoldersTest {
     }
 
     @Test
+    fun ordner_pfad_und_titel_auch_ohne_listeneintrag() = runTest {
+        every { repository.observeServerFolder("Archiv/2025", any()) } returns MutableStateFlow(emptyList())
+        val vm = newVm()
+        vm.state.test {
+            vm.selectServerFolder("Projekte")
+            advanceUntilIdle()
+            val bekannt = expectMostRecentItem()
+            assertEquals("Projekte", bekannt.serverFolderPath)
+            assertEquals("Projekte", bekannt.serverFolderTitle)
+
+            vm.selectServerFolder("Archiv/2025")
+            advanceUntilIdle()
+            val unbekannt = expectMostRecentItem()
+            assertNull(unbekannt.serverFolder)
+            assertEquals("Archiv/2025", unbekannt.serverFolderPath)
+            assertEquals("2025", unbekannt.serverFolderTitle)
+
+            vm.selectFolder(EmailFolder.INBOX)
+            advanceUntilIdle()
+            val posteingang = expectMostRecentItem()
+            assertNull(posteingang.serverFolderPath)
+            assertNull(posteingang.serverFolderTitle)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun zurueck_zu_posteingang_hebt_ordner_auf() = runTest {
         val vm = newVm()
         vm.state.test {

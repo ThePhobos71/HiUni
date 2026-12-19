@@ -165,6 +165,7 @@ class EmailViewModel @Inject constructor(
             isUnlocked = ssl.isUnlocked,
             isContentLoaded = true,
             serverFolder = serverPath?.let { path -> sheet.folders.firstOrNull { it.path == path } },
+            serverFolderPath = serverPath,
             folders = sheet.folders,
             folderUnreadBadge = sheet.folders.filter { it.notify }.sumOf { it.unreadCount },
             isFolderSheetOpen = sheet.isOpen,

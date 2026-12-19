@@ -151,6 +151,7 @@ object MailFolderRules {
         folders.firstOrNull { attribute in it.attributes }?.path
             ?: names.firstNotNullOfOrNull { name -> folders.firstOrNull { it.path.equals(name, ignoreCase = true) }?.path }
 
-    private fun lastSegment(path: String): String =
+    /** Letzter Pfadteil, getrennt durch `/` oder `.`. */
+    fun lastSegment(path: String): String =
         path.substring(path.indexOfLast { it == '/' || it == '.' } + 1)
 }
