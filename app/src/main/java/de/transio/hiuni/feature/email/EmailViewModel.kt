@@ -167,7 +167,9 @@ class EmailViewModel @Inject constructor(
             serverFolder = serverPath?.let { path -> sheet.folders.firstOrNull { it.path == path } },
             serverFolderPath = serverPath,
             folders = sheet.folders,
-            folderUnreadBadge = sheet.folders.filter { it.notify }.sumOf { it.unreadCount },
+            // Nicht abgeglichene Ordner (Papierkorb, Spam, Entwürfe) zählen nicht: ihr
+            // unreadCount stammt vom letzten Öffnen und ist meist veraltet.
+            folderUnreadBadge = sheet.folders.filter { it.notify && it.synced }.sumOf { it.unreadCount },
             isFolderSheetOpen = sheet.isOpen,
             isRefreshingFolders = sheet.isRefreshing
         )

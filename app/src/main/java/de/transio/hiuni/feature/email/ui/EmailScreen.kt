@@ -194,6 +194,11 @@ fun EmailScreen(
     // Suche bewusst zumacht statt versehentlich den Tab zu verlassen.
     // Auf Expanded zusätzlich: Back schließt zuerst ggf. die Mail-Auswahl im rechten
     // Pane (statt den ganzen Tab zu verlassen).
+    // Aus einem Server-Ordner führt Back zurück in den Posteingang statt aus dem Tab.
+    // Vor den anderen registriert, damit Suche und Mail-Auswahl Vorrang behalten.
+    BackHandler(enabled = state.serverFolderPath != null && !state.isSearchOpen && selected == null) {
+        viewModel.selectFolder(EmailFolder.INBOX)
+    }
     BackHandler(enabled = state.isSearchOpen) { viewModel.closeSearch() }
     BackHandler(enabled = isExpanded && !state.isSearchOpen && selected != null) {
         viewModel.closeEmail()
@@ -518,7 +523,7 @@ private fun EmailHeader(
             }
         }
         Spacer(Modifier.height(12.dp))
-        // 4 Pillen können auf schmalen Phones (z.B. ≤360dp) knapp werden — daher
+        // 5 Pillen können auf schmalen Phones (z.B. ≤360dp) knapp werden, daher
         // horizontalScroll als Safety-Net. Auf normalbreiten Geräten passen sie
         // ohne Scroll, der State bleibt dann einfach inaktiv.
         Row(
@@ -796,8 +801,8 @@ private fun SwipeableEmailRow(
     val semantics = HiUniColors.semantics
     val haptics = LocalHapticFeedback.current
     // Archivieren hängt an INBOX-UIDs: für alle anderen Mails ist die Geste aus.
-    val rightAction = if (!canArchive && rightAction == MailSwipeAction.ARCHIVE) MailSwipeAction.NONE else rightAction
-    val leftAction = if (!canArchive && leftAction == MailSwipeAction.ARCHIVE) MailSwipeAction.NONE else leftAction
+    val effectiveRight = if (!canArchive && rightAction == MailSwipeAction.ARCHIVE) MailSwipeAction.NONE else rightAction
+    val effectiveLeft = if (!canArchive && leftAction == MailSwipeAction.ARCHIVE) MailSwipeAction.NONE else leftAction
     val dispatch: (MailSwipeAction) -> Unit = { action ->
         // Haptik beim Committen der Swipe-Aktion (Muster: ReorderableGrid.kt) —
         // NONE bewegt nichts, daher keine Rückmeldung nötig.
@@ -820,8 +825,8 @@ private fun SwipeableEmailRow(
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
             when (value) {
-                SwipeToDismissBoxValue.StartToEnd -> { dispatch(rightAction); false }
-                SwipeToDismissBoxValue.EndToStart -> { dispatch(leftAction); false }
+                SwipeToDismissBoxValue.StartToEnd -> { dispatch(effectiveRight); false }
+                SwipeToDismissBoxValue.EndToStart -> { dispatch(effectiveLeft); false }
                 else -> false
             }
         }
@@ -831,13 +836,13 @@ private fun SwipeableEmailRow(
         // Wischen in eine NONE-Richtung deaktivieren — nicht via enableDismissFrom*
         // weil dann die Wisch-Geste den Klick blockieren kann; stattdessen rendern
         // wir keinen Background und confirmValueChange returnt false → kein Effekt.
-        enableDismissFromStartToEnd = rightAction != MailSwipeAction.NONE,
-        enableDismissFromEndToStart = leftAction != MailSwipeAction.NONE,
+        enableDismissFromStartToEnd = effectiveRight != MailSwipeAction.NONE,
+        enableDismissFromEndToStart = effectiveLeft != MailSwipeAction.NONE,
         backgroundContent = {
             val direction = dismissState.dismissDirection
             val action = when (direction) {
-                SwipeToDismissBoxValue.StartToEnd -> rightAction
-                SwipeToDismissBoxValue.EndToStart -> leftAction
+                SwipeToDismissBoxValue.StartToEnd -> effectiveRight
+                SwipeToDismissBoxValue.EndToStart -> effectiveLeft
                 else -> MailSwipeAction.NONE
             }
             val alignment = if (direction == SwipeToDismissBoxValue.StartToEnd) {

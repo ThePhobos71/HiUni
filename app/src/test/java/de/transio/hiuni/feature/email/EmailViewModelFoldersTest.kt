@@ -207,6 +207,18 @@ class EmailViewModelFoldersTest {
     }
 
     @Test
+    fun badge_ignoriert_ordner_ohne_hintergrund_abgleich() = runTest {
+        // Papierkorb und Co. werden nicht abgeglichen: ihr unreadCount ist veraltet.
+        foldersFlow.value = foldersFlow.value + folder("Papierkorb", notify = true, unread = 4).copy(synced = false)
+        val vm = newVm()
+        vm.state.test {
+            advanceUntilIdle()
+            assertEquals(5, expectMostRecentItem().folderUnreadBadge)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun archivieren_nur_fuer_inbox_mails() {
         val state = EmailUiState()
         assertTrue(state.canArchive(inbox))

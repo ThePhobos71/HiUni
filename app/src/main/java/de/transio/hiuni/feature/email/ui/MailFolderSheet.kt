@@ -166,13 +166,19 @@ private fun FolderRow(
                 )
             }
         }
-        IconButton(onClick = onToggleNotify) {
-            Icon(
-                imageVector = if (folder.notify) Icons.Outlined.Notifications else Icons.Outlined.NotificationsOff,
-                contentDescription = if (folder.notify) "Mitteilungen ausschalten" else "Mitteilungen einschalten",
-                tint = if (folder.notify) colors.primary else semantics.onSurfaceMuted,
-                modifier = Modifier.size(20.dp)
-            )
+        if (folder.synced) {
+            IconButton(onClick = onToggleNotify) {
+                Icon(
+                    imageVector = if (folder.notify) Icons.Outlined.Notifications else Icons.Outlined.NotificationsOff,
+                    contentDescription = if (folder.notify) "Mitteilungen ausschalten" else "Mitteilungen einschalten",
+                    tint = if (folder.notify) colors.primary else semantics.onSurfaceMuted,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        } else {
+            // Ordner ohne Hintergrund-Abgleich melden nie etwas: keine Glocke, aber der
+            // Platz bleibt, damit die Menü-Punkte untereinander stehen.
+            Spacer(Modifier.size(48.dp))
         }
         Box {
             IconButton(onClick = { menuOpen = true }) {
