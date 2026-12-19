@@ -678,6 +678,34 @@ val MIGRATION_6_7 = object : Migration(6, 7) {
     }
 }
 
+val MIGRATION_38_39 = object : Migration(38, 39) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // Server-Ordner aus IMAP LIST. Neue Tabelle, Bestandsdaten bleiben unberührt.
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS mail_folders (
+                path TEXT NOT NULL PRIMARY KEY,
+                displayName TEXT NOT NULL,
+                parentPath TEXT,
+                depth INTEGER NOT NULL,
+                role TEXT NOT NULL,
+                selectable INTEGER NOT NULL,
+                synced INTEGER NOT NULL,
+                notify INTEGER NOT NULL,
+                showInInbox INTEGER NOT NULL,
+                uidValidity INTEGER,
+                uidNext INTEGER,
+                messageCount INTEGER,
+                unreadCount INTEGER NOT NULL,
+                lastSyncedAt INTEGER,
+                discoveredAt INTEGER NOT NULL,
+                sortIndex INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+}
+
 /**
  * Single source of truth — wird von [DatabaseModule.provideAppDatabase] via
  * `addMigrations(*ALL_MIGRATIONS)` durchgereicht. Reihenfolge nach `startVersion`
@@ -697,5 +725,5 @@ val ALL_MIGRATIONS: Array<Migration> = arrayOf(
     MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30,
     MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33,
     MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36,
-    MIGRATION_36_37, MIGRATION_37_38
+    MIGRATION_36_37, MIGRATION_37_38, MIGRATION_38_39
 )

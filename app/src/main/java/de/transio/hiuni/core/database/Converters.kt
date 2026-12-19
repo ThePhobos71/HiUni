@@ -2,6 +2,7 @@ package de.transio.hiuni.core.database
 
 import androidx.room.TypeConverter
 import de.transio.hiuni.core.notifications.data.NotificationKind
+import de.transio.hiuni.feature.email.data.folders.MailFolderRole
 import de.transio.hiuni.feature.grades.data.GradeStatus
 import java.time.Instant
 import java.time.LocalDate
@@ -57,5 +58,14 @@ class Converters {
     @TypeConverter
     fun stringToGradeStatus(value: String?): GradeStatus? = value?.let {
         runCatching { GradeStatus.valueOf(it) }.getOrDefault(GradeStatus.REGISTERED)
+    }
+
+    @TypeConverter
+    fun mailFolderRoleToString(value: MailFolderRole?): String? = value?.name
+
+    /** Unbekannte Werte aus künftigen Builds fallen still auf NORMAL zurück. */
+    @TypeConverter
+    fun stringToMailFolderRole(value: String?): MailFolderRole? = value?.let {
+        runCatching { MailFolderRole.valueOf(it) }.getOrDefault(MailFolderRole.NORMAL)
     }
 }

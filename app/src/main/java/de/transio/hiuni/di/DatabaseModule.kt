@@ -120,6 +120,12 @@ object DatabaseModule {
     ): de.transio.hiuni.feature.grades.data.GradeDao =
         database.gradeDao()
 
+    @Provides
+    fun provideMailFolderDao(
+        database: AppDatabase
+    ): de.transio.hiuni.feature.email.data.folders.MailFolderDao =
+        database.mailFolderDao()
+
     private const val MIGRATION_PREF_FILE = "de.transio.hiuni.db_migration"
     private const val KEY_ENCRYPTION_MIGRATED = "encryption_v1_migrated"
 }

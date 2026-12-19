@@ -367,6 +367,32 @@ class RoomMigrationTest {
     }
 
     /**
+     * MIGRATION_38_39 legt die Tabelle `mail_folders` für Server-Ordner an.
+     * Danach lässt sich eine Zeile mit allen Spalten speichern und zurücklesen.
+     */
+    @Test
+    fun migration_38_39_legt_mail_folders_an() {
+        helper.createDatabase(dbName, 38).close()
+        val db39 = helper.runMigrationsAndValidate(dbName, 39, true, *ALL_MIGRATIONS)
+        db39.execSQL(
+            "INSERT INTO mail_folders (path, displayName, parentPath, depth, role, selectable, synced, " +
+                "notify, showInInbox, uidValidity, uidNext, messageCount, unreadCount, lastSyncedAt, " +
+                "discoveredAt, sortIndex) VALUES " +
+                "('Projekte/HiUni', 'HiUni', 'Projekte', 1, 'NORMAL', 1, 1, 0, 1, 42, 100, 7, 3, 500, 400, 2)"
+        )
+        db39.query("SELECT displayName, parentPath, role, uidValidity, unreadCount, sortIndex FROM mail_folders").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("HiUni", c.getString(0))
+            assertEquals("Projekte", c.getString(1))
+            assertEquals("NORMAL", c.getString(2))
+            assertEquals(42L, c.getLong(3))
+            assertEquals(3, c.getInt(4))
+            assertEquals(2, c.getInt(5))
+        }
+        db39.close()
+    }
+
+    /**
      * MIGRATION_37_38 legt die Learnweb-Tabellen mit Kurs-Schlüssel (Instanz plus
      * Kurs-ID) neu an. Version 37 war unveröffentlicht; Zeilen aus 37 entfallen.
      */
@@ -587,16 +613,16 @@ class RoomMigrationTest {
 
     /**
      * Spiegelt MigrationListTest auf SQL-Ebene: die Migrations-Kette muss vom
-     * exportierten Start-Schema (v1) lückenlos bis zur DB-Version (v38) laufen.
+     * exportierten Start-Schema (v1) lückenlos bis zur DB-Version (v39) laufen.
      * Wenn ALL_MIGRATIONS eine Version überspringt, wirft Room hier eine
      * IllegalStateException statt still das falsche Schema zu produzieren.
      */
     @Test
-    fun kette_deckt_alle_versionen_von_1_bis_38_ab() {
+    fun kette_deckt_alle_versionen_von_1_bis_39_ab() {
         val start = ALL_MIGRATIONS.minOf { it.startVersion }
         val end = ALL_MIGRATIONS.maxOf { it.endVersion }
         assertEquals(1, start)
-        assertEquals(38, end)
+        assertEquals(39, end)
 
         helper.createDatabase(dbName, start).close()
         // Wenn eine Version fehlt, findet Room keinen Pfad und wirft — der Test

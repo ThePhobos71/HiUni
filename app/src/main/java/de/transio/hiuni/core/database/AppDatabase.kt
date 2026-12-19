@@ -9,6 +9,8 @@ import de.transio.hiuni.feature.courses.data.CourseDao
 import de.transio.hiuni.feature.courses.data.CourseEntity
 import de.transio.hiuni.feature.email.data.EmailDao
 import de.transio.hiuni.feature.email.data.EmailEntity
+import de.transio.hiuni.feature.email.data.folders.MailFolderDao
+import de.transio.hiuni.feature.email.data.folders.MailFolderEntity
 import de.transio.hiuni.feature.grades.data.GradeDao
 import de.transio.hiuni.feature.grades.data.GradeEntity
 import de.transio.hiuni.feature.grades.data.GradesSummaryEntity
@@ -51,9 +53,10 @@ import de.transio.hiuni.feature.todos.data.TodoEntity
         GradeEntity::class,
         GradesSummaryEntity::class,
         LearnwebFile::class,
-        LearnwebFileListing::class
+        LearnwebFileListing::class,
+        MailFolderEntity::class
     ],
-    version = 38,
+    version = 39,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -72,6 +75,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun learnwebAssignmentDao(): LearnwebAssignmentDao
     abstract fun learnwebFileDao(): LearnwebFileDao
     abstract fun gradeDao(): GradeDao
+    abstract fun mailFolderDao(): MailFolderDao
 
     companion object {
         const val DATABASE_NAME = "hiuni.db"

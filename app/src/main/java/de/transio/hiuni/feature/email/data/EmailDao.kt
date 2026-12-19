@@ -18,6 +18,10 @@ interface EmailDao {
     @Query("SELECT * FROM emails WHERE folder = :folder AND isHiddenLocally = 0 ORDER BY receivedAt DESC LIMIT 200")
     fun observeFolder(folder: String): Flow<List<EmailEntity>>
 
+    /** Posteingang plus die Server-Ordner, die im Posteingang mit angezeigt werden sollen. */
+    @Query("SELECT * FROM emails WHERE (folder = 'INBOX' OR folder IN (:folders)) AND isHiddenLocally = 0 ORDER BY receivedAt DESC LIMIT 200")
+    fun observeInboxWithFolders(folders: List<String>): Flow<List<EmailEntity>>
+
     @Query("SELECT * FROM emails WHERE isStarred = 1 AND isHiddenLocally = 0 ORDER BY receivedAt DESC LIMIT 200")
     fun observeStarred(): Flow<List<EmailEntity>>
 
@@ -49,6 +53,13 @@ interface EmailDao {
     @Query("SELECT uid FROM emails WHERE folder = :folder AND isRead = 0 AND isHiddenLocally = 0")
     suspend fun unreadInboxUids(folder: String): List<Long>
 
+    /** Ungelesene, sichtbare Mails aus Posteingang und Server-Ordnern (`srv:`-Präfix). */
+    @Query("SELECT folder, uid FROM emails WHERE isRead = 0 AND isHiddenLocally = 0 AND (folder = 'INBOX' OR folder LIKE 'srv:%')")
+    suspend fun unreadKeys(): List<FolderUid>
+
+    @Query("SELECT COUNT(*) FROM emails WHERE folder = 'Archive'")
+    suspend fun archivedCount(): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(emails: List<EmailEntity>)
 
@@ -66,6 +77,10 @@ interface EmailDao {
 
     @Query("DELETE FROM emails WHERE folder = :folder AND uid NOT IN (:keepUids)")
     suspend fun pruneNotIn(folder: String, keepUids: List<Long>)
+
+    /** Löscht alle lokalen Zeilen eines Ordners, z.B. wenn er auf dem Server verschwunden ist. */
+    @Query("DELETE FROM emails WHERE folder = :folder")
+    suspend fun deleteFolder(folder: String)
 
     @Query("DELETE FROM emails WHERE rowId = :rowId")
     suspend fun deleteByRowId(rowId: Long)
@@ -99,3 +114,6 @@ data class KnownAddressRow(
     val toAddresses: String?,
     val ccAddresses: String?
 )
+
+/** Schlüssel einer Mail: Ordner plus UID. */
+data class FolderUid(val folder: String, val uid: Long)
