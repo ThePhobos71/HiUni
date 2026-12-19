@@ -3,6 +3,7 @@ package de.transio.hiuni.core.notifications
 import de.transio.hiuni.core.common.OneShotSignal
 import de.transio.hiuni.core.search.PendingSearchSelection
 import de.transio.hiuni.core.search.SearchSelectionHolder
+import de.transio.hiuni.feature.email.data.EmailEntity
 import kotlinx.coroutines.flow.Flow
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -72,12 +73,20 @@ class NotificationDeepLinkController @Inject constructor(
     fun signalOpenGrades() = grades.fire()
 
     /**
-     * Postfach öffnen. Mit [mailUid] wird zusätzlich genau diese Posteingangs-Mail
-     * vorgemerkt; das `EmailViewModel` öffnet sie nach dem Entsperren der Mail-Sperre.
-     * Die Vormerkung kommt vor dem Signal, damit das Ziel sie beim Navigieren vorfindet.
+     * Postfach öffnen. Mit [mailUid] wird zusätzlich genau diese Mail vorgemerkt, im
+     * Posteingang ([mailFolder] `null` oder `INBOX`) oder im Server-Ordner [mailFolder];
+     * das `EmailViewModel` öffnet sie nach dem Entsperren der Mail-Sperre. Die
+     * Vormerkung kommt vor dem Signal, damit das Ziel sie beim Navigieren vorfindet.
      */
-    fun signalOpenEmail(mailUid: Long? = null) {
-        if (mailUid != null) selection.stage(PendingSearchSelection.InboxMail(mailUid))
+    fun signalOpenEmail(mailUid: Long? = null, mailFolder: String? = null) {
+        if (mailUid != null) {
+            val target = if (mailFolder == null || mailFolder == EmailEntity.FOLDER_INBOX) {
+                PendingSearchSelection.InboxMail(mailUid)
+            } else {
+                PendingSearchSelection.FolderMail(mailFolder, mailUid)
+            }
+            selection.stage(target)
+        }
         email.fire()
     }
 

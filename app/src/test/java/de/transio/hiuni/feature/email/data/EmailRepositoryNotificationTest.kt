@@ -12,6 +12,7 @@ import de.transio.hiuni.core.common.AppResult
 import de.transio.hiuni.feature.email.data.folders.MailFolderDao
 import de.transio.hiuni.feature.email.data.folders.MailFolderEntity
 import de.transio.hiuni.feature.email.data.folders.MailFolderRole
+import de.transio.hiuni.feature.email.data.folders.FolderSyncOutcome
 import de.transio.hiuni.feature.email.data.folders.MailFolderSync
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -43,7 +44,9 @@ class EmailRepositoryNotificationTest {
     private val logDao = mockk<NotificationLogDao>(relaxed = true)
     private val folderDao = mockk<MailFolderDao>(relaxed = true)
 
-    private fun repo() = EmailRepositoryImpl(
+    private fun repo(
+        folderSync: MailFolderSync = MailFolderSync(imap, dao, folderDao, settings, Clock.systemUTC())
+    ) = EmailRepositoryImpl(
         dao = dao,
         imap = imap,
         smtp = mockk(relaxed = true),
@@ -52,7 +55,7 @@ class EmailRepositoryNotificationTest {
         notificationLog = NotificationLogRepositoryImpl(logDao),
         flagStore = mockk(relaxed = true),
         folderDao = folderDao,
-        folderSync = MailFolderSync(imap, dao, folderDao, settings, Clock.systemUTC()),
+        folderSync = folderSync,
         context = mockk<Context>(relaxed = true),
         io = Dispatchers.Unconfined,
         appScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -173,7 +176,7 @@ class EmailRepositoryNotificationTest {
         coEvery { dao.knownUids(EmailEntity.FOLDER_INBOX) } returns listOf(1L, 2L, 3L)
         coEvery { imap.fetchHeaders(any(), any(), any(), "INBOX") } returns
             listOf(header(1, read = true), header(2), header(3))
-        coEvery { dao.unreadInboxUids(EmailEntity.FOLDER_INBOX) } returns listOf(1L, 3L)
+        coEvery { dao.unreadKeys() } returns listOf(FolderUid(EmailEntity.FOLDER_INBOX, 1L), FolderUid(EmailEntity.FOLDER_INBOX, 3L))
         every { presenter.activeNotificationIds() } returns
             setOf(mailId(1L), mailId(2L), mailId(3L), mailId(9L), MailNotificationPlanner.SUMMARY_ID, 4711)
 
@@ -190,7 +193,7 @@ class EmailRepositoryNotificationTest {
     @Test
     fun `als gelesen markieren entfernt die Mitteilung samt leerer Zusammenfassung`() = runBlocking {
         coEvery { dao.findByRowId(5L) } returns inbox(rowId = 5L, uid = 50L)
-        coEvery { dao.unreadInboxUids(EmailEntity.FOLDER_INBOX) } returns emptyList()
+        coEvery { dao.unreadKeys() } returns emptyList()
         every { presenter.activeNotificationIds() } returns setOf(mailId(50L), MailNotificationPlanner.SUMMARY_ID)
 
         repo().markRead(5L, true)
@@ -202,7 +205,7 @@ class EmailRepositoryNotificationTest {
     @Test
     fun `Loeschen und Archivieren raeumen die Mitteilung ab`() = runBlocking {
         val mail = inbox(rowId = 5L, uid = 50L)
-        coEvery { dao.unreadInboxUids(EmailEntity.FOLDER_INBOX) } returns emptyList()
+        coEvery { dao.unreadKeys() } returns emptyList()
         every { presenter.activeNotificationIds() } returns setOf(mailId(50L))
         every { settings.mailDeleteLocalOnly } returns flowOf(true)
         coEvery { imap.discoverArchiveFolder() } returns "Archive"
@@ -227,7 +230,7 @@ class EmailRepositoryNotificationTest {
     fun `gelesene Mails gelten auch im Push-Center als gelesen`() = runBlocking {
         // uid 50 gerade gelesen, uid 60 noch ungelesen, Eintrag 3 ohne UID (alt) bleibt.
         coEvery { dao.findByRowId(5L) } returns inbox(rowId = 5L, uid = 50L)
-        coEvery { dao.unreadInboxUids(EmailEntity.FOLDER_INBOX) } returns listOf(60L)
+        coEvery { dao.unreadKeys() } returns listOf(FolderUid(EmailEntity.FOLDER_INBOX, 60L))
         coEvery { logDao.unreadWithRefPrefix(MailNotificationPlanner.REF_PREFIX) } returns listOf(
             NotificationRefRow(1L, "email_uid:50"),
             NotificationRefRow(2L, "email_uid:60"),
@@ -245,7 +248,7 @@ class EmailRepositoryNotificationTest {
     fun `Sync markiert auf dem Server gelesene Mails im Push-Center als gelesen`() = runBlocking {
         coEvery { dao.knownUids(EmailEntity.FOLDER_INBOX) } returns listOf(1L, 2L)
         coEvery { imap.fetchHeaders(any(), any(), any(), "INBOX") } returns listOf(header(1, read = true), header(2))
-        coEvery { dao.unreadInboxUids(EmailEntity.FOLDER_INBOX) } returns listOf(1L, 2L)
+        coEvery { dao.unreadKeys() } returns listOf(FolderUid(EmailEntity.FOLDER_INBOX, 1L), FolderUid(EmailEntity.FOLDER_INBOX, 2L))
         coEvery { logDao.unreadWithRefPrefix(MailNotificationPlanner.REF_PREFIX) } returns listOf(
             NotificationRefRow(10L, "email_uid:1"),
             NotificationRefRow(20L, "email_uid:2")
@@ -300,5 +303,118 @@ class EmailRepositoryNotificationTest {
 
         // Ein Abbruch darf nicht als "Ordner-Sync fehlgeschlagen" geschluckt werden.
         assertTrue(result is AppResult.Failure)
+    }
+
+    // ---- Server-Ordner ----
+
+    private val seFolder = MailFolderEntity(
+        path = "Uni/SE", displayName = "SE", parentPath = "Uni", depth = 1,
+        role = MailFolderRole.NORMAL, selectable = true, synced = true, notify = true,
+        showInInbox = false, uidValidity = 1L, uidNext = 10L, messageCount = 3,
+        unreadCount = 1, lastSyncedAt = 1L, discoveredAt = 0L, sortIndex = 0
+    )
+
+    private fun folderMail(uid: Long, rowId: Long = uid, from: String = "kjell@example.org", minute: Long = uid) = EmailEntity(
+        rowId = rowId, uid = uid, folder = "srv:Uni/SE", fromAddress = from, fromName = "Kjell",
+        subject = "Test $uid", snippet = "", bodyPlain = null, receivedAt = Instant.EPOCH.plusSeconds(minute * 60)
+    )
+
+    private fun folderSyncReturning(outcome: FolderSyncOutcome) = mockk<MailFolderSync>(relaxed = true).also {
+        coEvery { it.sync() } returns outcome
+    }
+
+    private fun folderId(uid: Long) = MailNotificationPlanner.systemIdFor("srv:Uni/SE", uid)
+
+    @Test
+    fun neue_ordner_mail_meldet_mit_ordner_und_schluessel() = runBlocking {
+        coEvery { dao.knownUids(EmailEntity.FOLDER_INBOX) } returns listOf(1L)
+        coEvery { imap.fetchHeaders(any(), any(), any(), "INBOX") } returns listOf(header(1))
+        coEvery { folderDao.all() } returns listOf(seFolder)
+        val sync = folderSyncReturning(FolderSyncOutcome(listOf(folderMail(5)), emptySet()))
+
+        repo(sync).refresh(force = true)
+
+        coVerify(exactly = 1) {
+            presenter.present(
+                kind = NotificationKind.MAIL,
+                title = "SE · Kjell",
+                body = "Test 5",
+                refKey = "email_msg:srv:Uni/SE:5",
+                systemId = folderId(5L),
+                actions = listOf(NotificationActionSpec.MarkMailsRead(listOf(5L), "srv:Uni/SE")),
+                group = MailNotificationPlanner.GROUP_KEY,
+                mailUid = 5L,
+                mailFolder = "srv:Uni/SE"
+            )
+        }
+        coVerify(exactly = 1) {
+            presenter.presentGroupSummary(
+                NotificationKind.MAIL, any(), any(), MailNotificationPlanner.SUMMARY_ID, MailNotificationPlanner.GROUP_KEY
+            )
+        }
+    }
+
+    @Test
+    fun rundmail_in_ordner_bleibt_still() = runBlocking {
+        coEvery { dao.knownUids(EmailEntity.FOLDER_INBOX) } returns listOf(1L)
+        coEvery { imap.fetchHeaders(any(), any(), any(), "INBOX") } returns listOf(header(1))
+        coEvery { folderDao.all() } returns listOf(seFolder)
+        every { settings.mailMuteRundmail } returns flowOf(true)
+        val sync = folderSyncReturning(
+            FolderSyncOutcome(listOf(folderMail(5, from = "rundmail@uni-hildesheim.de")), emptySet())
+        )
+
+        repo(sync).refresh(force = true)
+
+        coVerify(exactly = 0) { presenter.present(any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun hoechstens_acht_meldungen_ueber_alle_ordner() = runBlocking {
+        coEvery { dao.knownUids(EmailEntity.FOLDER_INBOX) } returns listOf(1L)
+        coEvery { imap.fetchHeaders(any(), any(), any(), "INBOX") } returns (1L..6L).map { header(it) }
+        coEvery { folderDao.all() } returns listOf(seFolder)
+        val sync = folderSyncReturning(FolderSyncOutcome((101L..110L).map { folderMail(it) }, emptySet()))
+
+        repo(sync).refresh(force = true)
+
+        coVerify(exactly = 8) { presenter.present(any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun lesen_einer_ordner_mail_raeumt_mitteilung_und_push_center_ab() = runBlocking {
+        coEvery { dao.findByRowId(7L) } returns folderMail(5L, rowId = 7L)
+        coEvery { dao.unreadKeys() } returns listOf(FolderUid(EmailEntity.FOLDER_INBOX, 60L), FolderUid("srv:Uni/SE", 6L))
+        every { presenter.activeNotificationIds() } returns
+            setOf(folderId(5L), folderId(6L), mailId(60L), MailNotificationPlanner.SUMMARY_ID)
+        coEvery { logDao.unreadWithRefPrefix(MailNotificationPlanner.MSG_PREFIX) } returns listOf(
+            NotificationRefRow(1L, "email_msg:srv:Uni/SE:5"),
+            NotificationRefRow(2L, "email_msg:srv:Uni/SE:6")
+        )
+        coEvery { logDao.unreadWithRefPrefix(MailNotificationPlanner.REF_PREFIX) } returns listOf(
+            NotificationRefRow(3L, "email_uid:60")
+        )
+
+        repo().markRead(7L, true)
+
+        verify(exactly = 1) { presenter.dismiss(folderId(5L)) }
+        verify(exactly = 0) { presenter.dismiss(folderId(6L)) }
+        verify(exactly = 0) { presenter.dismiss(mailId(60L)) }
+        verify(exactly = 0) { presenter.dismiss(MailNotificationPlanner.SUMMARY_ID) }
+        coVerify(exactly = 1) { logDao.markReadIds(listOf(1L)) }
+    }
+
+    @Test
+    fun auf_dem_server_gelesene_ordner_mail_verliert_ihre_mitteilung() = runBlocking {
+        coEvery { dao.knownUids(EmailEntity.FOLDER_INBOX) } returns listOf(1L)
+        coEvery { imap.fetchHeaders(any(), any(), any(), "INBOX") } returns listOf(header(1))
+        coEvery { dao.unreadKeys() } returns listOf(FolderUid(EmailEntity.FOLDER_INBOX, 1L), FolderUid("srv:Uni/SE", 5L))
+        every { presenter.activeNotificationIds() } returns setOf(mailId(1L), folderId(5L))
+        val sync = folderSyncReturning(FolderSyncOutcome(emptyList(), setOf(FolderUid("srv:Uni/SE", 5L))))
+
+        repo(sync).refresh(force = true)
+
+        verify(exactly = 1) { presenter.dismiss(folderId(5L)) }
+        verify(exactly = 0) { presenter.dismiss(mailId(1L)) }
     }
 }

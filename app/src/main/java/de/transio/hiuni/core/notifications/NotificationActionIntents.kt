@@ -3,6 +3,7 @@ package de.transio.hiuni.core.notifications
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import de.transio.hiuni.feature.email.data.EmailEntity
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -26,6 +27,7 @@ object NotificationActionIntents {
 
     private const val EXTRA_SYSTEM_ID = "hiuni_action_system_id"
     private const val EXTRA_MAIL_UIDS = "hiuni_action_mail_uids"
+    private const val EXTRA_MAIL_FOLDER = "hiuni_action_mail_folder"
     private const val EXTRA_TARGET_ID = "hiuni_action_target_id"
     private const val EXTRA_TITLE = "hiuni_action_title"
     private const val EXTRA_BODY = "hiuni_action_body"
@@ -51,7 +53,9 @@ object NotificationActionIntents {
             )
             .putExtra(EXTRA_SYSTEM_ID, systemId)
         when (spec) {
-            is NotificationActionSpec.MarkMailsRead -> intent.putExtra(EXTRA_MAIL_UIDS, spec.uids.toLongArray())
+            is NotificationActionSpec.MarkMailsRead -> intent
+                .putExtra(EXTRA_MAIL_UIDS, spec.uids.toLongArray())
+                .putExtra(EXTRA_MAIL_FOLDER, spec.folder)
             is NotificationActionSpec.ArchiveMail -> intent.putExtra(EXTRA_MAIL_UIDS, longArrayOf(spec.uid))
             is NotificationActionSpec.CompleteTodo -> intent.putExtra(EXTRA_TARGET_ID, spec.todoId)
             is NotificationActionSpec.SnoozeTodo -> intent.putExtra(EXTRA_TARGET_ID, spec.todoId)
@@ -75,7 +79,11 @@ object NotificationActionIntents {
         val targetId = intent.getLongExtra(EXTRA_TARGET_ID, -1L).takeIf { it > 0L }
         val uids = intent.getLongArrayExtra(EXTRA_MAIL_UIDS)?.toList()?.takeIf { it.isNotEmpty() }
         val spec: NotificationActionSpec = when (intent.action) {
-            ACTION_MARK_MAILS_READ -> NotificationActionSpec.MarkMailsRead(uids ?: return null)
+            // Ohne Ordner-Extra (Meldung vor dem Update gepostet) gilt der Posteingang.
+            ACTION_MARK_MAILS_READ -> NotificationActionSpec.MarkMailsRead(
+                uids ?: return null,
+                intent.getStringExtra(EXTRA_MAIL_FOLDER) ?: EmailEntity.FOLDER_INBOX
+            )
             ACTION_ARCHIVE_MAIL -> NotificationActionSpec.ArchiveMail(uids?.singleOrNull() ?: return null)
             ACTION_COMPLETE_TODO -> NotificationActionSpec.CompleteTodo(targetId ?: return null)
             ACTION_SNOOZE_TODO -> NotificationActionSpec.SnoozeTodo(targetId ?: return null)

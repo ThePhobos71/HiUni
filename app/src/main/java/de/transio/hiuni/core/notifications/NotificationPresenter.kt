@@ -46,6 +46,8 @@ class NotificationPresenter @Inject constructor(
      *   Gruppe unter einer Zusammenfassung ([presentGroupSummary]).
      * @param mailUid IMAP-UID einer Posteingangs-Mail: ein Tipp öffnet dann genau
      *   diese Mail statt nur das Postfach.
+     * @param mailFolder Speicher-Ordner zu [mailUid] (`srv:<Pfad>`); `null` oder `INBOX`
+     *   heißt Posteingang.
      */
     suspend fun present(
         kind: NotificationKind,
@@ -55,7 +57,8 @@ class NotificationPresenter @Inject constructor(
         systemId: Int,
         actions: List<NotificationActionSpec> = emptyList(),
         group: String? = null,
-        mailUid: Long? = null
+        mailUid: Long? = null,
+        mailFolder: String? = null
     ) {
         // 0) In-App-Kategorie-Gate: eine vom Nutzer ausgeschaltete Kategorie
         //    unterdrückt ALLES (weder OS-Notification noch Push-Center-Eintrag).
@@ -87,7 +90,7 @@ class NotificationPresenter @Inject constructor(
             .setContentText(body ?: context.getString(R.string.notification_event_body))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
-            .setContentIntent(contentIntent(kind, systemId, mailUid))
+            .setContentIntent(contentIntent(kind, systemId, mailUid, mailFolder))
         if (group != null) builder.setGroup(group)
         actions.forEach { builder.addAction(buildAction(it, systemId)) }
 
@@ -173,7 +176,7 @@ class NotificationPresenter @Inject constructor(
                 Manifest.permission.POST_NOTIFICATIONS
             ) == PackageManager.PERMISSION_GRANTED
 
-    private fun contentIntent(kind: NotificationKind, systemId: Int, mailUid: Long?): PendingIntent {
+    private fun contentIntent(kind: NotificationKind, systemId: Int, mailUid: Long?, mailFolder: String? = null): PendingIntent {
         val launchIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             // Signal an MainActivity: nach Start direkt zum passenden Ziel
@@ -181,6 +184,7 @@ class NotificationPresenter @Inject constructor(
             // der User bloß auf Home.
             putExtra(EXTRA_NAV_TARGET, navTargetFor(kind))
             if (mailUid != null) putExtra(EXTRA_MAIL_UID, mailUid)
+            if (mailUid != null && mailFolder != null) putExtra(EXTRA_MAIL_FOLDER, mailFolder)
             // Eigene Kennung je Meldung: PendingIntents gelten als gleich, wenn sich nur
             // die Extras unterscheiden. Ohne Data-URI teilte sich eine Mail-Meldung den
             // Intent mit einer fremden Meldung gleicher ID (Laufende Vorlesung nutzt
@@ -253,6 +257,9 @@ class NotificationPresenter @Inject constructor(
 
         /** IMAP-UID der Mail, die ein Tipp auf eine Neue-Mail-Meldung öffnen soll. */
         const val EXTRA_MAIL_UID = "hiuni_mail_uid"
+
+        /** Speicher-Ordner zu [EXTRA_MAIL_UID] (`srv:<Pfad>`); fehlt er, ist es der Posteingang. */
+        const val EXTRA_MAIL_FOLDER = "hiuni_mail_folder"
 
         /** Data-URI des Tipp-Intents, eindeutig je Art und Meldungs-ID (siehe [contentIntent]). */
         fun contentIntentData(kind: NotificationKind, systemId: Int): String =

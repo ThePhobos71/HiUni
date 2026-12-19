@@ -8,6 +8,7 @@ import de.transio.hiuni.core.notifications.data.NotificationKind
 import de.transio.hiuni.core.notifications.data.NotificationLogEntity
 import de.transio.hiuni.core.search.PendingSearchSelection
 import de.transio.hiuni.core.search.SearchSelectionHolder
+import de.transio.hiuni.feature.email.data.EmailEntity
 import de.transio.hiuni.feature.email.data.MailNotificationPlanner
 import de.transio.hiuni.core.notifications.data.NotificationLogRepository
 import kotlinx.coroutines.delay
@@ -72,14 +73,19 @@ class NotificationsViewModel @Inject constructor(
 
     /**
      * Vor dem Sprung ins Feature: Mail-Einträge mit UID im Schlüssel (siehe
-     * [MailNotificationPlanner.refKeyFor]) merken genau diese Mail vor, das Postfach
-     * öffnet sie dann wie beim Tipp auf die OS-Mitteilung. Ältere Einträge ohne UID
-     * führen weiter nur ins Postfach.
+     * [MailNotificationPlanner.refKeyFor]) merken genau diese Mail vor, im Posteingang
+     * oder im Server-Ordner; das Postfach öffnet sie dann wie beim Tipp auf die
+     * OS-Mitteilung. Ältere Einträge ohne UID führen weiter nur ins Postfach.
      */
     fun prepareOpen(entry: NotificationLogEntity) {
         if (entry.kind != NotificationKind.MAIL) return
-        val uid = MailNotificationPlanner.uidFromRefKey(entry.refKey) ?: return
-        searchSelection.stage(PendingSearchSelection.InboxMail(uid))
+        val key = MailNotificationPlanner.keyFromRefKey(entry.refKey) ?: return
+        val target = if (key.folder == EmailEntity.FOLDER_INBOX) {
+            PendingSearchSelection.InboxMail(key.uid)
+        } else {
+            PendingSearchSelection.FolderMail(key.folder, key.uid)
+        }
+        searchSelection.stage(target)
     }
 
     fun markRead(id: Long) {

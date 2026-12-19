@@ -3,6 +3,7 @@ package de.transio.hiuni.core.notifications
 import de.transio.hiuni.core.notifications.data.NotificationKind
 import de.transio.hiuni.core.notifications.lecture.LectureReminderPlanner
 import de.transio.hiuni.feature.bib.data.BibConfig
+import de.transio.hiuni.feature.email.data.EmailEntity
 import de.transio.hiuni.feature.todos.data.TodoReminderPlanner
 import java.time.Duration
 import java.time.Instant
@@ -29,8 +30,14 @@ sealed interface NotificationActionSpec {
      */
     val requiresUnlock: Boolean
 
-    /** Neue Mail(s) als gelesen markieren. Eine UID: „Als gelesen", mehrere: „Alle als gelesen". */
-    data class MarkMailsRead(val uids: List<Long>) : NotificationActionSpec {
+    /**
+     * Neue Mail(s) als gelesen markieren. Eine UID: „Als gelesen", mehrere: „Alle als gelesen".
+     * [folder] ist der Speicher-Ordner der Mails (`INBOX` oder `srv:<Pfad>`).
+     */
+    data class MarkMailsRead(
+        val uids: List<Long>,
+        val folder: String = EmailEntity.FOLDER_INBOX
+    ) : NotificationActionSpec {
         override val label: String get() = if (uids.size == 1) "Als gelesen" else "Alle als gelesen"
         override val requiresUnlock: Boolean get() = true
     }
@@ -102,9 +109,17 @@ object NotificationActionPlanner {
      * Sperre gilt pro App-Sitzung und verlangt einen eigenen BiometricPrompt, auch
      * wenn das Gerät schon entsperrt ist. `setAuthenticationRequired` verlangt nur
      * das Entsperren des Geräts und würde die Sperre damit umgehen.
+     *
+     * Mails aus Server-Ordnern ([folder] nicht `INBOX`) bekommen nur „Als gelesen":
+     * Archivieren verschiebt heute nur aus dem Posteingang.
      */
-    fun mailActions(newUnreadUids: List<Long>, mailLockEnabled: Boolean): List<NotificationActionSpec> {
+    fun mailActions(
+        newUnreadUids: List<Long>,
+        mailLockEnabled: Boolean,
+        folder: String = EmailEntity.FOLDER_INBOX
+    ): List<NotificationActionSpec> {
         if (mailLockEnabled || newUnreadUids.isEmpty()) return emptyList()
+        if (folder != EmailEntity.FOLDER_INBOX) return listOf(NotificationActionSpec.MarkMailsRead(newUnreadUids, folder))
         return if (newUnreadUids.size == 1) {
             val uid = newUnreadUids.single()
             listOf(NotificationActionSpec.MarkMailsRead(listOf(uid)), NotificationActionSpec.ArchiveMail(uid))

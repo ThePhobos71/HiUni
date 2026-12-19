@@ -4,6 +4,7 @@ import de.transio.hiuni.core.common.AppResult
 import de.transio.hiuni.core.datastore.SettingsDataStore
 import de.transio.hiuni.core.notifications.data.NotificationKind
 import de.transio.hiuni.feature.bib.data.BibNotificationBooker
+import de.transio.hiuni.feature.email.data.EmailEntity
 import de.transio.hiuni.feature.email.data.EmailRepository
 import de.transio.hiuni.feature.todos.data.TodoReminderScheduler
 import de.transio.hiuni.feature.todos.data.TodosRepository
@@ -32,10 +33,10 @@ sealed interface NotificationActionOutcome {
 /**
  * Führt eine [NotificationActionSpec] über die bestehenden Repository-Pfade aus:
  *
- *  - Mail: Ziel per IMAP-UID im lokalen Posteingang wiederfinden
- *    ([EmailRepository.findInboxMail]), dann [EmailRepository.markRead] bzw.
- *    [EmailRepository.archiveEmail] (IMAP-MOVE). Ist die Mail nicht mehr im
- *    Posteingang (schon archiviert, gelöscht, weggesynct), ist nichts zu tun.
+ *  - Mail: Ziel per IMAP-UID im lokalen Posteingang bzw. Server-Ordner wiederfinden
+ *    ([EmailRepository.findInboxMail], [EmailRepository.findMail]), dann
+ *    [EmailRepository.markRead] bzw. [EmailRepository.archiveEmail] (IMAP-MOVE). Ist
+ *    die Mail nicht mehr da (schon archiviert, gelöscht, weggesynct), ist nichts zu tun.
  *  - Aufgabe: [TodosRepository.setDone] (cancelt den Reminder mit) bzw.
  *    [TodoReminderScheduler.snooze].
  *  - Termin: Snooze-Alarm über den [NotificationScheduler].
@@ -92,7 +93,11 @@ class NotificationActionHandler @Inject constructor(
     private suspend fun markMailsRead(spec: NotificationActionSpec.MarkMailsRead): NotificationActionOutcome {
         if (mailLocked()) return NotificationActionOutcome.Failed(MAIL_LOCKED)
         for (uid in spec.uids) {
-            val mail = emailRepository.findInboxMail(uid) ?: continue
+            val mail = if (spec.folder == EmailEntity.FOLDER_INBOX) {
+                emailRepository.findInboxMail(uid)
+            } else {
+                emailRepository.findMail(spec.folder, uid)
+            } ?: continue
             emailRepository.markRead(mail.rowId, true)
         }
         return NotificationActionOutcome.Done

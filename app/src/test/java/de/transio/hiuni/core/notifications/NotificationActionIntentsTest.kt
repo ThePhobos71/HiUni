@@ -88,4 +88,14 @@ class NotificationActionIntentsTest {
         assertEquals(1, matches.size)
         assertFalse(matches.single().activityInfo.exported)
     }
+
+    @Test
+    fun ordner_aktion_uebersteht_den_weg_ueber_den_intent() {
+        val spec = MarkMailsRead(listOf(5L), "srv:INBOX/Uni: Prüfungen")
+        assertEquals(NotificationActionIntents.Parsed(spec, -960_000_001), roundTrip(spec, -960_000_001))
+        // Ohne Ordner-Extra (vor dem Update gepostet) gilt der Posteingang.
+        val legacy = NotificationActionIntents.build(context, MarkMailsRead(listOf(5L)), -2)
+            .apply { removeExtra("hiuni_action_mail_folder") }
+        assertEquals(MarkMailsRead(listOf(5L)), NotificationActionIntents.parse(legacy)?.spec)
+    }
 }

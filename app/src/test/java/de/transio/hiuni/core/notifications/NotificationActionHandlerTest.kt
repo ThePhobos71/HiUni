@@ -164,4 +164,15 @@ class NotificationActionHandlerTest {
             )
         }
     }
+
+    @Test
+    fun ordner_mail_wird_ueber_ihren_ordner_als_gelesen_markiert() = runBlocking {
+        coEvery { emails.findMail("srv:Uni/SE", 5L) } returns mail(5L, rowId = 50L).copy(folder = "srv:Uni/SE")
+
+        val outcome = handler.handle(MarkMailsRead(listOf(5L), "srv:Uni/SE"))
+
+        assertEquals(NotificationActionOutcome.Done, outcome)
+        coVerify(exactly = 1) { emails.markRead(50L, true) }
+        coVerify(exactly = 0) { emails.findInboxMail(any()) }
+    }
 }

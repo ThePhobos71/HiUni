@@ -103,4 +103,24 @@ class NotificationDeepLinkControllerTest {
         controller.handleIntent(android.content.Intent(WidgetDeepLinkController.ACTION_OPEN_MENSA))
         assertNotNull(withTimeoutOrNull(1_000) { controller.openMensa.first() })
     }
+
+    @Test
+    fun ordner_mail_stagt_FolderMail() = runTest {
+        val holder = SearchSelectionHolder()
+        val controller = NotificationDeepLinkController(holder)
+        controller.signalOpenEmail(mailUid = 5L, mailFolder = "srv:Uni/SE")
+        assertEquals(PendingSearchSelection.FolderMail("srv:Uni/SE", 5L), holder.pending.value)
+        assertNotNull(withTimeoutOrNull(1_000) { controller.openEmail.first() })
+    }
+
+    @Test
+    fun inbox_mail_stagt_weiter_InboxMail() = runTest {
+        val holder = SearchSelectionHolder()
+        val controller = NotificationDeepLinkController(holder)
+        controller.signalOpenEmail(mailUid = 5L, mailFolder = "INBOX")
+        assertEquals(PendingSearchSelection.InboxMail(5L), holder.pending.value)
+        val other = SearchSelectionHolder()
+        NotificationDeepLinkController(other).signalOpenEmail(mailUid = 6L, mailFolder = null)
+        assertEquals(PendingSearchSelection.InboxMail(6L), other.pending.value)
+    }
 }

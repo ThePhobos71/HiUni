@@ -17,6 +17,7 @@ import de.transio.hiuni.core.notifications.NotificationPresenter
 import de.transio.hiuni.di.ApplicationScope
 import de.transio.hiuni.di.IoDispatcher
 import de.transio.hiuni.feature.email.EmailFolder
+import de.transio.hiuni.feature.email.data.folders.FolderSyncOutcome
 import de.transio.hiuni.feature.email.data.folders.MailFolderDao
 import de.transio.hiuni.feature.email.data.folders.MailFolderEntity
 import de.transio.hiuni.feature.email.data.folders.MailFolderRules
@@ -389,15 +390,15 @@ class EmailRepositoryImpl @Inject constructor(
 
     /**
      * Räumt „Neue E-Mail"-Mitteilungen ab: stehen bleiben nur Meldungen für Mails,
-     * die lokal ungelesen im Posteingang liegen und die der Server beim letzten
-     * Abgleich nicht als gelesen gemeldet hat ([serverReadUids]). Fällt die letzte
-     * Einzelmeldung weg, geht auch die Zusammenfassung. Die passenden Einträge im
-     * Push-Center werden als gelesen markiert, sonst blieben sie dort hervorgehoben,
-     * obwohl die Mail längst gelesen ist. Wirft nie.
+     * die lokal ungelesen im Posteingang oder in einem Server-Ordner liegen und die der
+     * Server beim letzten Abgleich nicht als gelesen gemeldet hat ([serverReadKeys]).
+     * Fällt die letzte Einzelmeldung weg, geht auch die Zusammenfassung. Die passenden
+     * Einträge im Push-Center (beide Schlüssel-Formate) werden als gelesen markiert,
+     * sonst blieben sie dort hervorgehoben, obwohl die Mail längst gelesen ist. Wirft nie.
      */
-    private suspend fun reconcileMailNotifications(serverReadUids: Set<Long> = emptySet()) {
+    private suspend fun reconcileMailNotifications(serverReadKeys: Set<FolderUid> = emptySet()) {
         val keep = runCatching {
-            dao.unreadInboxUids(EmailEntity.FOLDER_INBOX).toSet() - serverReadUids
+            dao.unreadKeys().toSet() - serverReadKeys
         }.getOrElse {
             Timber.w(it, "Ungelesene Mails ließen sich nicht lesen")
             return
@@ -413,12 +414,13 @@ class EmailRepositoryImpl @Inject constructor(
             // Sync legt die Mail-Zeile an, bevor er ihren Eintrag loggt. Jeder hier
             // gefundene Eintrag hat seine Mail also schon in der zweiten Abfrage, eine
             // gerade eingetroffene Mail wird nicht fälschlich als gelesen markiert.
-            val entries = notificationLog.unreadWithRefPrefix(MailNotificationPlanner.REF_PREFIX)
+            val entries = notificationLog.unreadWithRefPrefix(MailNotificationPlanner.REF_PREFIX) +
+                notificationLog.unreadWithRefPrefix(MailNotificationPlanner.MSG_PREFIX)
             if (entries.isEmpty()) return@runCatching
-            val stillUnread = dao.unreadInboxUids(EmailEntity.FOLDER_INBOX).toSet() - serverReadUids
+            val stillUnread = dao.unreadKeys().toSet() - serverReadKeys
             val ids = entries.filter { entry ->
-                val uid = MailNotificationPlanner.uidFromRefKey(entry.refKey)
-                uid != null && uid !in stillUnread
+                val key = MailNotificationPlanner.keyFromRefKey(entry.refKey)
+                key != null && key !in stillUnread
             }.map { it.id }
             if (ids.isNotEmpty()) notificationLog.markRead(ids)
         }.onFailure { Timber.w(it, "Mail-Einträge im Push-Center ließen sich nicht abgleichen") }
@@ -553,7 +555,7 @@ class EmailRepositoryImpl @Inject constructor(
         // Sent-Folder sync — Best-Effort: Failure hier soll den Inbox-Sync nicht
         // entwerten (Inbox-Headers/Prune sind oben schon committed).
         runCatching { syncSent() }.onFailure { Timber.w(it, "Sent-Sync fehlgeschlagen") }
-        syncServerFolders()
+        val folderOutcome = syncServerFolders()
         settings.setLastEmailSyncEpoch(System.currentTimeMillis())
 
         // Mitteilungen für inzwischen gelesene, verschwundene oder auf dem Server (z.B.
@@ -561,8 +563,10 @@ class EmailRepositoryImpl @Inject constructor(
         // unangetastet, siehe oben. Läuft VOR dem Posten neuer Meldungen: das System
         // listet frisch gepostete Mitteilungen nicht sofort als aktiv, eine gerade
         // gepostete Zusammenfassung sähe sonst kinderlos aus und würde entfernt.
-        val serverReadUids = mapped.filter { it.isRead && it.uid in existingByUid }.mapTo(HashSet()) { it.uid }
-        reconcileMailNotifications(serverReadUids)
+        val serverReadKeys = mapped.filter { it.isRead && it.uid in existingByUid }
+            .mapTo(HashSet()) { FolderUid(EmailEntity.FOLDER_INBOX, it.uid) }
+        folderOutcome?.let { serverReadKeys += it.serverReadKeys }
+        reconcileMailNotifications(serverReadKeys)
 
         // Benachrichtigung nur ab dem zweiten Sync: der initiale Inbox-Pull nach
         // Install/Login ist kein "Neue Mail ist da"-Ereignis. Außerdem nur ungelesene
@@ -576,20 +580,32 @@ class EmailRepositoryImpl @Inject constructor(
         // und respektiert die Kategorie „Mails" in den Einstellungen.
         // Rundmails bleiben auf Wunsch still (Einstellung, Standard an): sie landen im
         // Posteingang, lösen aber keine Mitteilung aus.
+        //
+        // Neue Mails aus Server-Ordnern mit Mitteilungen kommen dazu. Ob sie gemeldet
+        // werden dürfen (auch beim ersten Abgleich), hat MailFolderSync schon
+        // entschieden; die Rundmail-Regel gilt für sie genauso. Die Obergrenze von
+        // MAX_INDIVIDUAL Einzelmeldungen gilt über alle Ordner zusammen.
         val muteRundmail = runCatching { settings.mailMuteRundmail.first() }.getOrDefault(true)
-        val freshUnread = toInsert.filter { mail ->
+        val notifies = { mail: EmailEntity ->
             !mail.isRead && !(muteRundmail && MailCategorizer.categorize(mail) == MailCategory.RUNDMAIL)
         }
-        if (existingByUid.isNotEmpty() && freshUnread.isNotEmpty()) {
+        val freshUnread = if (existingByUid.isNotEmpty()) toInsert.filter(notifies) else emptyList()
+        val freshInFolders = folderOutcome?.newUnread.orEmpty().filter(notifies)
+        if (freshUnread.isNotEmpty() || freshInFolders.isNotEmpty()) {
             // Aktions-Buttons nur ohne Mail-Sperre, siehe NotificationActionPlanner.mailActions.
             // Lässt sich die Einstellung nicht lesen, gilt die Sperre als aktiv.
             val mailLockEnabled = runCatching { settings.mailRequiresBiometric.first() }.getOrDefault(true)
             val showContent = runCatching { settings.mailNotificationShowContent.first() }.getOrDefault(false)
-            val posts = MailNotificationPlanner.posts(
-                freshUnread.map { MailNotice(it.uid, it.fromName, it.fromAddress, it.subject, it.receivedAt) },
-                mailLockEnabled,
-                showContent
-            )
+            val labels = folderLabels(freshInFolders)
+            val notices = freshUnread.map { MailNotice(it.uid, it.fromName, it.fromAddress, it.subject, it.receivedAt) } +
+                freshInFolders.map {
+                    MailNotice(
+                        it.uid, it.fromName, it.fromAddress, it.subject, it.receivedAt,
+                        folder = it.folder,
+                        folderLabel = labels[it.folder] ?: MailFolderRules.pathFromStorageKey(it.folder)
+                    )
+                }
+            val posts = MailNotificationPlanner.posts(notices, mailLockEnabled, showContent)
             runCatching {
                 for (post in posts) {
                     presenter.present(
@@ -600,7 +616,9 @@ class EmailRepositoryImpl @Inject constructor(
                         systemId = post.systemId,
                         actions = post.actions,
                         group = MailNotificationPlanner.GROUP_KEY,
-                        mailUid = post.uid
+                        mailUid = post.uid,
+                        // Posteingang ohne Ordner-Angabe, wie vor den Server-Ordnern.
+                        mailFolder = post.folder.takeIf { it != EmailEntity.FOLDER_INBOX }
                     )
                 }
                 presenter.presentGroupSummary(
@@ -675,12 +693,24 @@ class EmailRepositoryImpl @Inject constructor(
         Timber.i("Sent-Sync persisted: total=${mapped.size} new=${toInsert.size} server=$serverFolder")
     }
 
+    /** Anzeigename je Speicher-Ordner (`srv:<Pfad>`) der übergebenen Mails, leer bei Fehler. */
+    private suspend fun folderLabels(mails: List<EmailEntity>): Map<String, String> {
+        if (mails.isEmpty()) return emptyMap()
+        return runCatching {
+            folderDao.all().associate { MailFolderRules.storageKey(it.path) to it.displayName }
+        }.getOrElse {
+            Timber.w(it, "Ordnernamen für Mitteilungen nicht lesbar")
+            emptyMap()
+        }
+    }
+
     /**
      * Server-Ordner abgleichen, Best-Effort wie [syncSent]: Fehler werden nur geloggt.
      * Die Ordnerliste läuft getrennt, damit ein Fehler dort den Abgleich der schon
-     * bekannten Ordner nicht verhindert.
+     * bekannten Ordner nicht verhindert. Liefert das Ergebnis für Mitteilungen und
+     * Aufräumen, `null` wenn der Abgleich fehlschlug.
      */
-    private suspend fun syncServerFolders() {
+    private suspend fun syncServerFolders(): FolderSyncOutcome? {
         try {
             folderSync.refreshFolderList(force = false)
         } catch (e: CancellationException) {
@@ -688,19 +718,18 @@ class EmailRepositoryImpl @Inject constructor(
         } catch (t: Throwable) {
             Timber.w(t, "Ordnerliste nicht abrufbar")
         }
-        try {
-            val outcome = folderSync.sync()
-            // Mitteilungen und Aufräumen für Ordner-Mails folgen gesondert; bis dahin
-            // nur protokollieren (nicht über die Posteingangs-Meldungen, deren IDs
-            // und Schlüssel nur die UID kennen).
-            Timber.i(
-                "Ordner-Sync: ${outcome.newUnread.size} neu ungelesen, " +
-                    "${outcome.serverReadKeys.size} auf dem Server gelesen"
-            )
+        return try {
+            folderSync.sync().also { outcome ->
+                Timber.i(
+                    "Ordner-Sync: ${outcome.newUnread.size} neu ungelesen, " +
+                        "${outcome.serverReadKeys.size} auf dem Server gelesen"
+                )
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
             Timber.w(t, "Ordner-Sync fehlgeschlagen")
+            null
         }
     }
 

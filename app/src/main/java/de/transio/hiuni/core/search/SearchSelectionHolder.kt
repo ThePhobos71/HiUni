@@ -28,6 +28,13 @@ sealed interface PendingSearchSelection {
      * erst beim Öffnen frisch nachgeschlagen (sie kann inzwischen weg sein).
      */
     data class InboxMail(val uid: Long) : PendingSearchSelection
+
+    /**
+     * Mail in einem Server-Ordner ([folder] als Speicher-Ordner `srv:<Pfad>`), aus dem
+     * Tipp auf eine Mitteilung oder ihren Push-Center-Eintrag. Wie [InboxMail] wird die
+     * Zeile erst beim Öffnen nachgeschlagen.
+     */
+    data class FolderMail(val folder: String, val uid: Long) : PendingSearchSelection
     data class CalendarEvent(val event: CustomEventEntity) : PendingSearchSelection
     data class Course(val course: CourseEntity) : PendingSearchSelection
     data class Exam(val exam: ExamEntity) : PendingSearchSelection

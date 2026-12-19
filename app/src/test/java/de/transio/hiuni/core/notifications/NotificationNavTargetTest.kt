@@ -83,4 +83,16 @@ class NotificationNavTargetTest {
             )
         }
     }
+
+    @Test
+    fun ordner_mail_hat_eigenes_tipp_ziel() {
+        val inbox = NotificationPresenter.contentIntentData(
+            NotificationKind.MAIL, de.transio.hiuni.feature.email.data.MailNotificationPlanner.systemIdFor(5L)
+        )
+        val folder = NotificationPresenter.contentIntentData(
+            NotificationKind.MAIL, de.transio.hiuni.feature.email.data.MailNotificationPlanner.systemIdFor("srv:Uni/SE", 5L)
+        )
+        assertNotEquals(inbox, folder)
+        assertEquals("hiuni_mail_folder", NotificationPresenter.EXTRA_MAIL_FOLDER)
+    }
 }

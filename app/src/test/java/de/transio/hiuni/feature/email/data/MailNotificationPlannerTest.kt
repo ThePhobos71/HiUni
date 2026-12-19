@@ -122,4 +122,97 @@ class MailNotificationPlannerTest {
     fun `nichts aktiv, nichts zu tun`() {
         assertTrue(MailNotificationPlanner.idsToCancel(emptySet(), keepUids = setOf(1L)).isEmpty())
     }
+
+    // ---- Server-Ordner ----
+
+    private fun folderNotice(uid: Long, folder: String = "srv:Uni/SE", label: String? = "SE", minute: Long = uid) =
+        notice(uid, minute = minute).copy(folder = folder, folderLabel = label)
+
+    @Test
+    fun ordner_schluessel_mit_doppelpunkt_im_pfad_ist_umkehrbar() {
+        val key = MailNotificationPlanner.refKeyFor("srv:INBOX/Uni: SE", 42L)
+        assertEquals("email_msg:srv:INBOX/Uni: SE:42", key)
+        assertEquals(FolderUid("srv:INBOX/Uni: SE", 42L), MailNotificationPlanner.keyFromRefKey(key))
+        // Umlaute und Leerzeichen überstehen die Rundreise.
+        val umlaut = MailNotificationPlanner.refKeyFor("srv:Prüfungsamt/Übungen 2026", 7L)
+        assertEquals(FolderUid("srv:Prüfungsamt/Übungen 2026", 7L), MailNotificationPlanner.keyFromRefKey(umlaut))
+        assertNull(MailNotificationPlanner.keyFromRefKey("email_msg:srv:Uni:abc"))
+        assertNull(MailNotificationPlanner.keyFromRefKey("email_msg:42"))
+        assertNull(MailNotificationPlanner.keyFromRefKey("email_inbox_sync"))
+        assertNull(MailNotificationPlanner.keyFromRefKey(null))
+    }
+
+    @Test
+    fun inbox_ids_und_schluessel_bleiben_wie_bisher() {
+        for (uid in listOf(0L, 1L, 99L, 4711L, 149_999_999L, Long.MAX_VALUE)) {
+            assertEquals(MailNotificationPlanner.systemIdFor(uid), MailNotificationPlanner.systemIdFor(EmailEntity.FOLDER_INBOX, uid))
+            assertEquals("email_uid:$uid", MailNotificationPlanner.refKeyFor(EmailEntity.FOLDER_INBOX, uid))
+            assertEquals(FolderUid(EmailEntity.FOLDER_INBOX, uid), MailNotificationPlanner.keyFromRefKey("email_uid:$uid"))
+        }
+        val post = MailNotificationPlanner.posts(listOf(notice(3)), mailLockEnabled = false).single()
+        assertEquals(EmailEntity.FOLDER_INBOX, post.folder)
+        assertEquals("email_uid:3", post.refKey)
+        assertEquals("Prüfungsamt", post.title)
+    }
+
+    @Test
+    fun ordner_ids_kollidieren_nicht_mit_inbox_ids_und_zusammenfassung() {
+        val folders = listOf("srv:Uni/SE", "srv:INBOX/Uni: SE", "srv:Prüfungsamt", "srv:a", "srv:Newsletter")
+        val uids = (0L..2_000L) + listOf(149_999_999L, 150_000_000L, Long.MAX_VALUE)
+        val inboxIds = uids.mapTo(HashSet()) { MailNotificationPlanner.systemIdFor(it) }
+        for (folder in folders) {
+            for (uid in uids) {
+                val id = MailNotificationPlanner.systemIdFor(folder, uid)
+                assertFalse("$folder/$uid kollidiert mit Posteingang", id in inboxIds)
+                assertNotEquals(MailNotificationPlanner.SUMMARY_ID, id)
+                assertTrue(MailNotificationPlanner.isMailId(id))
+                // Unterhalb von Bib/Vorlesung, oberhalb der Aufgaben (ab -1_000_000_001).
+                assertTrue(id in -999_999_999..-800_000_000)
+            }
+        }
+        assertEquals(MailNotificationPlanner.systemIdFor("srv:Uni/SE", 5L), MailNotificationPlanner.systemIdFor("srv:Uni/SE", 5L))
+        assertNotEquals(MailNotificationPlanner.systemIdFor("srv:Uni/SE", 5L), MailNotificationPlanner.systemIdFor("srv:Uni/SE", 6L))
+    }
+
+    @Test
+    fun ordner_titel_nennt_ordner() {
+        val post = MailNotificationPlanner.posts(listOf(folderNotice(5)), mailLockEnabled = false).single()
+        assertEquals("SE · Prüfungsamt", post.title)
+        assertEquals("Betreff 5", post.body)
+        assertEquals("srv:Uni/SE", post.folder)
+        assertEquals("email_msg:srv:Uni/SE:5", post.refKey)
+        assertEquals(MailNotificationPlanner.systemIdFor("srv:Uni/SE", 5L), post.systemId)
+
+        val locked = MailNotificationPlanner.posts(listOf(folderNotice(5)), mailLockEnabled = true).single()
+        assertEquals(MailNotificationPlanner.LOCKED_TITLE, locked.title)
+        assertEquals(MailNotificationPlanner.LOCKED_BODY, locked.body)
+    }
+
+    @Test
+    fun ordner_mail_hat_nur_als_gelesen() {
+        val post = MailNotificationPlanner.posts(listOf(folderNotice(5)), mailLockEnabled = false).single()
+        assertEquals(listOf(NotificationActionSpec.MarkMailsRead(listOf(5L), "srv:Uni/SE")), post.actions)
+        assertTrue(MailNotificationPlanner.posts(listOf(folderNotice(5)), mailLockEnabled = true).single().actions.isEmpty())
+    }
+
+    @Test
+    fun hoechstens_acht_ueber_posteingang_und_ordner() {
+        val mixed = (1L..6L).map { notice(it) } + (101L..106L).map { folderNotice(it, minute = it - 100 + 6) }
+        val posts = MailNotificationPlanner.posts(mixed, mailLockEnabled = false)
+        assertEquals(MailNotificationPlanner.MAX_INDIVIDUAL, posts.size)
+        assertEquals(listOf(106L, 105L, 104L, 103L, 102L, 101L, 6L, 5L), posts.map { it.uid })
+    }
+
+    @Test
+    fun idsToCancel_ueber_ordner() {
+        val inbox1 = MailNotificationPlanner.systemIdFor(1L)
+        val folderKeep = MailNotificationPlanner.systemIdFor("srv:Uni/SE", 1L)
+        val folderGone = MailNotificationPlanner.systemIdFor("srv:Uni/SE", 2L)
+        val active = setOf(inbox1, folderKeep, folderGone, MailNotificationPlanner.SUMMARY_ID, 4711)
+        val cancel = MailNotificationPlanner.idsToCancel(active, keep = setOf(FolderUid("srv:Uni/SE", 1L)))
+        assertEquals(setOf(inbox1, folderGone), cancel)
+
+        val all = MailNotificationPlanner.idsToCancel(setOf(folderGone, MailNotificationPlanner.SUMMARY_ID), keep = emptySet<FolderUid>())
+        assertEquals(setOf(folderGone, MailNotificationPlanner.SUMMARY_ID), all)
+    }
 }
