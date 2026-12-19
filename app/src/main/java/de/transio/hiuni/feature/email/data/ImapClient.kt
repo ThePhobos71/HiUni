@@ -2,19 +2,27 @@ package de.transio.hiuni.feature.email.data
 
 import de.transio.hiuni.core.security.CredentialsManager
 import de.transio.hiuni.di.IoDispatcher
+import de.transio.hiuni.feature.email.data.folders.FolderStatusSnapshot
+import de.transio.hiuni.feature.email.data.folders.FolderSyncDecision
+import de.transio.hiuni.feature.email.data.folders.MailFolderRules
+import de.transio.hiuni.feature.email.data.folders.ServerFolderInfo
 import jakarta.mail.FetchProfile
 import jakarta.mail.Folder
 import jakarta.mail.FolderNotFoundException
 import jakarta.mail.Message
+import jakarta.mail.MessagingException
 import jakarta.mail.Multipart
 import jakarta.mail.Part
 import jakarta.mail.Session
+import jakarta.mail.Store
+import jakarta.mail.StoreClosedException
 import jakarta.mail.UIDFolder
 import jakarta.mail.internet.InternetAddress
 import jakarta.mail.internet.MimeUtility
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import org.eclipse.angus.mail.imap.IMAPFolder
+import org.eclipse.angus.mail.imap.protocol.Status
 import org.jsoup.Jsoup
 import timber.log.Timber
 import java.io.ByteArrayOutputStream
@@ -41,6 +49,28 @@ data class ImapHeaders(
     val messageId: String?,
     /** Whitespace-separierte Message-IDs aus dem References-Header. Null/leer wenn nicht gesetzt. */
     val referencesHeader: String?
+)
+
+/**
+ * Ein Ordner für [ImapClient.syncFolders]. [previous] ist der zuletzt gespeicherte
+ * STATUS (null beim ersten Abgleich), [forceFetch] holt Header auch bei unverändertem STATUS.
+ */
+data class FolderSyncRequest(
+    val path: String,
+    val previous: FolderStatusSnapshot?,
+    val forceFetch: Boolean = false
+)
+
+/**
+ * Ergebnis eines Ordners aus [ImapClient.syncFolders]. [headers] ist nur bei FETCH/RESET
+ * (oder erzwungenem Abruf) gesetzt. Bei [error] sind [status] und [headers] meist null.
+ */
+data class FolderSyncResult(
+    val path: String,
+    val status: FolderStatusSnapshot?,
+    val decision: FolderSyncDecision,
+    val headers: List<ImapHeaders>?,
+    val error: Throwable?
 )
 
 data class ImapBody(
@@ -317,27 +347,7 @@ class ImapClient @Inject constructor(
             val folder = store.getFolder(folderName) as IMAPFolder
             folder.open(Folder.READ_ONLY)
             try {
-                val count = folder.messageCount
-                if (count == 0) emptyList()
-                else {
-                    val start = (count - limit + 1).coerceAtLeast(1)
-                    val messages = folder.getMessages(start, count)
-                    val profile = FetchProfile().apply {
-                        add(FetchProfile.Item.ENVELOPE)
-                        add(FetchProfile.Item.FLAGS)
-                        add(FetchProfile.Item.CONTENT_INFO) // BODYSTRUCTURE für Attachment-Detection
-                        add(UIDFolder.FetchProfileItem.UID)
-                        // Explizit für Reply-Threading: Message-ID ist zwar Teil des Envelopes,
-                        // References ist es nicht. Ohne Pre-Fetch würde ein späteres
-                        // getHeader("References") pro Mail einen Extra-Roundtrip auslösen.
-                        add("Message-ID")
-                        add("References")
-                    }
-                    folder.fetch(messages, profile)
-                    val headers = messages.reversed().map { it.toHeaders(folder) }
-                    Timber.i("IMAP fetchHeaders returned ${headers.size} mails (folderTotal=$count)")
-                    headers
-                }
+                readHeaders(folder, limit)
             } finally {
                 folder.close(false)
             }
@@ -345,6 +355,131 @@ class ImapClient @Inject constructor(
             store.close()
         }
         out
+    }
+
+    /**
+     * Liest die neuesten [limit] Header aus einem bereits (READ_ONLY) geöffneten Ordner,
+     * neueste zuerst. Gemeinsamer Pfad von [fetchHeaders] und [syncFolders].
+     */
+    private fun readHeaders(folder: IMAPFolder, limit: Int): List<ImapHeaders> {
+        val count = folder.messageCount
+        if (count == 0) return emptyList()
+        val start = (count - limit + 1).coerceAtLeast(1)
+        val messages = folder.getMessages(start, count)
+        val profile = FetchProfile().apply {
+            add(FetchProfile.Item.ENVELOPE)
+            add(FetchProfile.Item.FLAGS)
+            add(FetchProfile.Item.CONTENT_INFO) // BODYSTRUCTURE für Attachment-Detection
+            add(UIDFolder.FetchProfileItem.UID)
+            // Explizit für Reply-Threading: Message-ID ist zwar Teil des Envelopes,
+            // References ist es nicht. Ohne Pre-Fetch würde ein späteres
+            // getHeader("References") pro Mail einen Extra-Roundtrip auslösen.
+            add("Message-ID")
+            add("References")
+        }
+        folder.fetch(messages, profile)
+        val headers = messages.reversed().map { it.toHeaders(folder) }
+        Timber.i("IMAP readHeaders ${folder.fullName} returned ${headers.size} mails (folderTotal=$count)")
+        return headers
+    }
+
+    /**
+     * Alle Ordner des Kontos per `LIST "*"`, inklusive nicht wählbarer Zwischenebenen.
+     * Die Attribute (SPECIAL-USE, `\Noselect` usw.) kommen klein geschrieben zurück.
+     */
+    suspend fun listFolders(
+        host: String = DEFAULT_IMAP_HOST,
+        port: Int = DEFAULT_IMAP_PORT
+    ): List<ServerFolderInfo> = withContext(io) {
+        val (user, password) = requireCredentials()
+        val session = Session.getInstance(imapsProps(host, port))
+        val store = session.getStore("imaps")
+        store.connect(host, port, user, password)
+        try {
+            val folders = store.defaultFolder.list("*")
+            Timber.i("IMAP listFolders: ${folders.size} Ordner")
+            folders.map { f ->
+                toServerFolderInfo(
+                    fullName = f.fullName,
+                    separator = f.separator,
+                    attributes = (f as? IMAPFolder)?.attributes,
+                    type = f.type
+                )
+            }
+        } finally {
+            runCatching { store.close() }
+        }
+    }
+
+    /**
+     * Gleicht mehrere Ordner über EINE Verbindung ab. Je Ordner zuerst STATUS (ohne
+     * SELECT), dann [MailFolderRules.decide]; nur bei FETCH/RESET oder [FolderSyncRequest.forceFetch]
+     * wird der Ordner READ_ONLY geöffnet und die neuesten [limit] Header gelesen.
+     *
+     * Ein Fehler in einem Ordner landet in dessen [FolderSyncResult.error], die Schleife
+     * läuft weiter. Bricht die Verbindung ab, bekommen dieser und alle restlichen Ordner
+     * einen Fehler. Scheitert schon der Login, wirft die Funktion.
+     */
+    suspend fun syncFolders(
+        requests: List<FolderSyncRequest>,
+        limit: Int = 200,
+        host: String = DEFAULT_IMAP_HOST,
+        port: Int = DEFAULT_IMAP_PORT
+    ): List<FolderSyncResult> = withContext(io) {
+        if (requests.isEmpty()) return@withContext emptyList()
+        val (user, password) = requireCredentials()
+        Timber.i("IMAP syncFolders n=${requests.size} limit=$limit")
+        val session = Session.getInstance(imapsProps(host, port))
+        val store = session.getStore("imaps")
+        store.connect(host, port, user, password)
+        val results = ArrayList<FolderSyncResult>(requests.size)
+        try {
+            for ((index, request) in requests.withIndex()) {
+                try {
+                    results += syncOneFolder(store, request, limit)
+                } catch (e: Exception) {
+                    if (e is StoreClosedException || !store.isConnected) {
+                        // Verbindung weg: dieser und alle folgenden Ordner bekommen den Fehler.
+                        Timber.w(e, "IMAP syncFolders Verbindung verloren bei ${request.path}")
+                        requests.subList(index, requests.size).forEach {
+                            results += FolderSyncResult(it.path, null, FolderSyncDecision.SKIP, null, e)
+                        }
+                        break
+                    }
+                    Timber.w(e, "IMAP syncFolders Ordner ${request.path} fehlgeschlagen")
+                    results += FolderSyncResult(request.path, null, FolderSyncDecision.SKIP, null, e)
+                }
+            }
+        } finally {
+            runCatching { store.close() }
+        }
+        results
+    }
+
+    private fun syncOneFolder(store: Store, request: FolderSyncRequest, limit: Int): FolderSyncResult {
+        val folder = store.getFolder(request.path) as IMAPFolder
+        val status = folder.doCommand(IMAPFolder.ProtocolCommand { p -> p.status(folder.fullName, STATUS_ITEMS) }) as? Status
+            ?: throw MessagingException("Keine STATUS-Antwort für ${request.path}")
+        val snapshot = FolderStatusSnapshot(
+            uidValidity = status.uidvalidity,
+            uidNext = status.uidnext,
+            messageCount = status.total.coerceAtLeast(0),
+            unreadCount = status.unseen.coerceAtLeast(0)
+        )
+        val decision = MailFolderRules.decide(request.previous, snapshot)
+        val needsHeaders = request.forceFetch || decision != FolderSyncDecision.SKIP
+        val headers = if (needsHeaders) {
+            folder.open(Folder.READ_ONLY)
+            try {
+                readHeaders(folder, limit)
+            } finally {
+                runCatching { folder.close(false) }
+            }
+        } else {
+            null
+        }
+        Timber.d("IMAP syncFolders ${request.path} decision=$decision headers=${headers?.size}")
+        return FolderSyncResult(request.path, snapshot, decision, headers, null)
     }
 
     suspend fun fetchBody(
@@ -630,6 +765,29 @@ class ImapClient @Inject constructor(
     companion object {
         const val DEFAULT_IMAP_HOST = "mail.uni-hildesheim.de"
         const val DEFAULT_IMAP_PORT = 993
+
+        /** STATUS-Felder für [syncFolders]; STATUS wählt den Ordner nicht aus (kein SELECT). */
+        private val STATUS_ITEMS = arrayOf("MESSAGES", "UIDNEXT", "UIDVALIDITY", "UNSEEN")
+
+        /**
+         * Reine Abbildung eines LIST-Eintrags. Ein NIL-Trenner (`'\u0000'`) wird zu `null`.
+         * Wählbar ist ein Ordner nur, wenn er Nachrichten halten kann und nicht `\Noselect` trägt.
+         */
+        internal fun toServerFolderInfo(
+            fullName: String,
+            separator: Char,
+            attributes: Array<String>?,
+            type: Int
+        ): ServerFolderInfo {
+            val attrs = attributes.orEmpty().map { it.lowercase() }.toSet()
+            val selectable = (type and Folder.HOLDS_MESSAGES) != 0 && "\\noselect" !in attrs
+            return ServerFolderInfo(
+                path = fullName,
+                delimiter = separator.takeIf { it != '\u0000' },
+                attributes = attrs,
+                selectable = selectable
+            )
+        }
 
         /**
          * Session-Properties für IMAPS. `peek=true` lässt Angus Inhalte per
