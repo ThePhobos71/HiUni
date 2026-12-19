@@ -103,11 +103,11 @@ class MailFolderSyncTest {
     fun neue_mail_in_bekanntem_ordner_wird_gemeldet() = runBlocking {
         // Ordner war leer, ist aber schon abgeglichen: die erste Mail wird gemeldet.
         coEvery { folderDao.all() } returns listOf(folder("Projekte"))
-        coEvery { imap.syncFolders(any(), any()) } returns listOf(fetched("Projekte", header(7)))
+        coEvery { imap.syncFolders(any(), any()) } returns listOf(fetched("Projekte", header(12)))
 
         val outcome = sync.sync()
 
-        assertEquals(listOf(FolderUid("srv:Projekte", 7)), outcome.newUnread.map { FolderUid(it.folder, it.uid) })
+        assertEquals(listOf(FolderUid("srv:Projekte", 12)), outcome.newUnread.map { FolderUid(it.folder, it.uid) })
         coVerify(exactly = 0) { settings.setMailFoldersInitialized(any()) }
         coVerify { folderDao.updateStatus("Projekte", 1, 20, 3, 1, now) }
     }
@@ -128,6 +128,35 @@ class MailFolderSyncTest {
         coEvery { folderDao.all() } returns listOf(folder("Regel", lastSyncedAt = null, discoveredAt = 3_000L))
         coEvery { imap.syncFolders(any(), any()) } returns listOf(
             fetched("Regel", header(1, receivedAt = 2_999L), header(2, receivedAt = 3_001L))
+        )
+
+        val outcome = sync.sync()
+
+        assertEquals(listOf(2L), outcome.newUnread.map { it.uid })
+    }
+
+    @Test
+    fun zurueckgerutschte_alte_mail_wird_eingefuegt_aber_nicht_gemeldet() = runBlocking {
+        // uidNext vor dem Abgleich ist 10: uid 3 war schon einmal da (z.B. Mail #201, die
+        // nach dem Löschen einer neueren wieder ins Fenster rutscht), uid 10 ist wirklich neu.
+        coEvery { folderDao.all() } returns listOf(folder("Projekte"))
+        coEvery { imap.syncFolders(any(), any()) } returns listOf(fetched("Projekte", header(3), header(10)))
+
+        val outcome = sync.sync()
+
+        assertEquals(listOf(10L), outcome.newUnread.map { it.uid })
+        coVerify { emailDao.upsert(match { list -> list.map { it.uid } == listOf(3L, 10L) }) }
+    }
+
+    @Test
+    fun ohne_gespeichertes_uidNext_entscheidet_die_zeit_seit_letztem_abgleich() = runBlocking {
+        // Kein uidNext gespeichert: gemeldet wird nur, was höchstens 10 Minuten vor dem
+        // letzten Abgleich (5_000_000) oder danach einging.
+        val lastSync = 5_000_000L
+        val margin = 10L * 60 * 1000
+        coEvery { folderDao.all() } returns listOf(folder("Projekte", lastSyncedAt = lastSync).copy(uidNext = null))
+        coEvery { imap.syncFolders(any(), any()) } returns listOf(
+            fetched("Projekte", header(1, receivedAt = lastSync - margin - 1), header(2, receivedAt = lastSync - margin))
         )
 
         val outcome = sync.sync()
@@ -200,12 +229,12 @@ class MailFolderSyncTest {
         coEvery { folderDao.all() } returns listOf(folder("A"), folder("B"))
         coEvery { imap.syncFolders(any(), any()) } returns listOf(
             FolderSyncResult("A", null, FolderSyncDecision.SKIP, null, RuntimeException("kaputt")),
-            fetched("B", header(4))
+            fetched("B", header(14))
         )
 
         val outcome = sync.sync()
 
-        assertEquals(listOf(FolderUid("srv:B", 4)), outcome.newUnread.map { FolderUid(it.folder, it.uid) })
+        assertEquals(listOf(FolderUid("srv:B", 14)), outcome.newUnread.map { FolderUid(it.folder, it.uid) })
         coVerify(exactly = 0) { folderDao.updateStatus("A", any(), any(), any(), any(), any()) }
         coVerify { folderDao.updateStatus("B", any(), any(), any(), any(), any()) }
     }

@@ -42,6 +42,8 @@ class MailFolderSync @Inject constructor(
 
     private companion object {
         const val LIST_INTERVAL_MS = 6L * 60 * 60 * 1000
+        /** Spielraum für die Zeitregel, wenn kein uidNext gespeichert ist. */
+        const val NEW_MAIL_MARGIN_MS = 10L * 60 * 1000
         val NOT_STORED = setOf(MailFolderRole.INBOX, MailFolderRole.SENT, MailFolderRole.ARCHIVE)
     }
 
@@ -119,8 +121,9 @@ class MailFolderSync @Inject constructor(
      * Gleicht alle synchronisierten, wählbaren Ordner ab (höchstens 40, die mit
      * Mitteilungen zuerst). Gemeldet wird eine Mail nur, wenn sie neu eingefügt und
      * ungelesen ist, ihr Ordner Mitteilungen hat und der allererste Ordner-Abgleich nach
-     * dem Update schon gelaufen ist. Ein Ordner ohne bisherigen Abgleich meldet nur Mails,
-     * die nach seiner Entdeckung eingingen. Ein Ordner mit Fehler bricht die anderen nicht ab.
+     * dem Update schon gelaufen ist. Neu eingefügt heißt nicht neu angekommen (siehe
+     * [isNewArrival]). Ein Ordner ohne bisherigen Abgleich meldet nur Mails, die nach
+     * seiner Entdeckung eingingen. Ein Ordner mit Fehler bricht die anderen nicht ab.
      */
     suspend fun sync(): FolderSyncOutcome = mutex.withLock {
         val initialized = settings.mailFoldersInitialized.first()
@@ -138,9 +141,7 @@ class MailFolderSync @Inject constructor(
                 val applied = apply(folder, result, now) ?: continue
                 serverReadKeys += applied.serverReadKeys
                 if (initialized && folder.notify && result.decision != FolderSyncDecision.RESET) {
-                    newUnread += applied.inserted.filter { mail ->
-                        !mail.isRead && (folder.lastSyncedAt != null || mail.receivedAt.toEpochMilli() > folder.discoveredAt)
-                    }
+                    newUnread += applied.inserted.filter { mail -> !mail.isRead && isNewArrival(folder, mail) }
                 }
             }
         }
@@ -181,6 +182,21 @@ class MailFolderSync @Inject constructor(
     suspend fun needsLoadOnOpen(path: String): Boolean {
         val folder = folderDao.all().firstOrNull { it.path == path } ?: return false
         return folder.lastSyncedAt == null || !isSyncedInBackground(path)
+    }
+
+    /**
+     * `true`, wenn [mail] seit dem letzten Abgleich von [folder] angekommen ist. Eingefügt
+     * wird auch, was nur ins Fenster der neuesten 200 zurückrutscht (z.B. nach dem Löschen
+     * einer neueren Mail); solche Mails haben eine UID unter dem vorher gespeicherten
+     * uidNext und bleiben still. Ohne gespeichertes uidNext entscheidet die Zeit seit dem
+     * letzten Abgleich (mit etwas Spielraum), bei einem noch nie abgeglichenen Ordner die
+     * Zeit seit seiner Entdeckung.
+     */
+    private fun isNewArrival(folder: MailFolderEntity, mail: EmailEntity): Boolean {
+        val received = mail.receivedAt.toEpochMilli()
+        val lastSynced = folder.lastSyncedAt ?: return received > folder.discoveredAt
+        val previousNext = folder.uidNext?.takeIf { it > 0 }
+        return if (previousNext != null) mail.uid >= previousNext else received >= lastSynced - NEW_MAIL_MARGIN_MS
     }
 
     private class Applied(val inserted: List<EmailEntity>, val serverReadKeys: Set<FolderUid>)
