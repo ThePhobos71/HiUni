@@ -17,10 +17,17 @@ import de.transio.hiuni.core.notifications.NotificationPresenter
 import de.transio.hiuni.di.ApplicationScope
 import de.transio.hiuni.di.IoDispatcher
 import de.transio.hiuni.feature.email.EmailFolder
+import de.transio.hiuni.feature.email.data.folders.MailFolderDao
+import de.transio.hiuni.feature.email.data.folders.MailFolderEntity
+import de.transio.hiuni.feature.email.data.folders.MailFolderRules
+import de.transio.hiuni.feature.email.data.folders.MailFolderSync
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -36,6 +43,30 @@ data class EmailBodyResult(
     val plain: String?,
     val html: String?,
     val attachments: List<EmailAttachment>
+)
+
+/** Header vom Server als neue Zeile unter dem lokalen Ordner-Schlüssel [folder]. */
+internal fun ImapHeaders.toEntity(folder: String): EmailEntity = EmailEntity(
+    rowId = 0L,
+    uid = uid,
+    folder = folder,
+    fromAddress = fromAddress,
+    fromName = fromName,
+    subject = subject,
+    snippet = snippet,
+    bodyPlain = null,
+    bodyHtml = null,
+    attachmentsJson = null,
+    toAddresses = toAddresses.takeIf { it.isNotEmpty() }?.joinToString(", "),
+    ccAddresses = ccAddresses.takeIf { it.isNotEmpty() }?.joinToString(", "),
+    bccAddresses = bccAddresses.takeIf { it.isNotEmpty() }?.joinToString(", "),
+    hasAttachments = hasAttachments,
+    hasCalendarInvite = hasCalendarInvite,
+    receivedAt = receivedAt,
+    isRead = isRead,
+    isStarred = isStarred,
+    messageId = messageId,
+    referencesHeader = referencesHeader
 )
 
 /** Eintrag im Compose-Autocomplete: bekannte Adresse mit optionalem Anzeige-Namen. */
@@ -107,6 +138,27 @@ interface EmailRepository {
      * zeigt dann eine Snackbar wie "Kein Archiv-Ordner auf Server".
      */
     suspend fun archiveEmail(email: EmailEntity): AppResult<Unit>
+
+    /** Alle Server-Ordner (ohne Posteingang, Gesendet, Archiv) in Baum-Reihenfolge. */
+    fun observeFolders(): Flow<List<MailFolderEntity>>
+
+    /** Mails eines Server-Ordners [path], bei nicht leerer [query] gefiltert wie [observeSearch]. */
+    fun observeServerFolder(path: String, query: String): Flow<List<EmailEntity>>
+
+    /**
+     * Beim Öffnen eines Ordners: läuft er nicht im Hintergrund-Sync mit (Papierkorb, Spam,
+     * Entwürfe oder jenseits der 40), werden seine Mails jetzt geladen. Wirft bei Fehlern.
+     */
+    suspend fun openServerFolder(path: String)
+
+    /** Ordnerliste vom Server holen, höchstens alle 6 Stunden oder sofort bei [force]. */
+    suspend fun refreshFolders(force: Boolean)
+
+    suspend fun setFolderNotify(path: String, value: Boolean)
+    suspend fun setFolderShowInInbox(path: String, value: Boolean)
+
+    /** Mail per lokalem Ordner-Schlüssel (`INBOX`, `srv:<Pfad>`, ...) und UID. */
+    suspend fun findMail(folder: String, uid: Long): EmailEntity?
 }
 
 @Singleton
@@ -118,6 +170,8 @@ class EmailRepositoryImpl @Inject constructor(
     private val presenter: NotificationPresenter,
     private val notificationLog: NotificationLogRepository,
     private val flagStore: PendingMailFlagStore,
+    private val folderDao: MailFolderDao,
+    private val folderSync: MailFolderSync,
     @ApplicationContext private val context: Context,
     @IoDispatcher private val io: CoroutineDispatcher,
     @ApplicationScope private val appScope: CoroutineScope
@@ -170,7 +224,8 @@ class EmailRepositoryImpl @Inject constructor(
             archiveServerFolder = resolved
             resolved
         }
-        else -> logicalFolder
+        // Server-Ordner liegen lokal unter `srv:<Pfad>`, auf dem Server unter `<Pfad>`.
+        else -> MailFolderRules.pathFromStorageKey(logicalFolder) ?: logicalFolder
     }
 
     /**
@@ -186,8 +241,14 @@ class EmailRepositoryImpl @Inject constructor(
         return discovered
     }
 
+    /** Posteingang plus die Mails aller Ordner mit "Im Posteingang zeigen". */
+    @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeInbox(): Flow<List<EmailEntity>> =
-        dao.observeFolder(EmailEntity.FOLDER_INBOX).repairedText()
+        folderDao.observeAll()
+            .map { folders -> folders.filter { it.showInInbox }.map { MailFolderRules.storageKey(it.path) } }
+            .distinctUntilChanged()
+            .flatMapLatest { keys -> dao.observeInboxWithFolders(keys) }
+            .repairedText()
 
     override fun observeSent(): Flow<List<EmailEntity>> =
         dao.observeFolder(EmailEntity.FOLDER_SENT).repairedText()
@@ -211,7 +272,7 @@ class EmailRepositoryImpl @Inject constructor(
     }
 
     override fun observeSearch(folder: EmailFolder, query: String): Flow<List<EmailEntity>> {
-        val tokens = query.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+        val tokens = searchTokens(query)
         if (tokens.isEmpty()) {
             return when (folder) {
                 EmailFolder.INBOX -> observeInbox()
@@ -220,10 +281,6 @@ class EmailRepositoryImpl @Inject constructor(
                 EmailFolder.STARRED -> observeStarred()
             }
         }
-        // Wir nutzen `@RawQuery` + `SimpleSQLiteQuery`, weil die Anzahl der Tokens zur
-        // Compile-Zeit unbekannt ist. SQL-Struktur ist statisch (LIKE-Klauseln werden
-        // programmatisch zusammengesetzt), Tokenwerte fließen ausschließlich als
-        // gebundene `?`-Args — damit ist SQL-Injection ausgeschlossen.
         val args = mutableListOf<Any>()
         val scopeClause = when (folder) {
             EmailFolder.INBOX -> { args.add(EmailEntity.FOLDER_INBOX); "folder = ?" }
@@ -231,6 +288,24 @@ class EmailRepositoryImpl @Inject constructor(
             EmailFolder.ARCHIVE -> { args.add(EmailEntity.FOLDER_ARCHIVE); "folder = ?" }
             EmailFolder.STARRED -> "isStarred = 1"
         }
+        return searchIn(scopeClause, args, tokens)
+    }
+
+    override fun observeServerFolder(path: String, query: String): Flow<List<EmailEntity>> {
+        val key = MailFolderRules.storageKey(path)
+        val tokens = searchTokens(query)
+        if (tokens.isEmpty()) return dao.observeFolder(key).repairedText()
+        return searchIn("folder = ?", mutableListOf(key), tokens)
+    }
+
+    private fun searchTokens(query: String): List<String> =
+        query.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+
+    private fun searchIn(scopeClause: String, args: MutableList<Any>, tokens: List<String>): Flow<List<EmailEntity>> {
+        // Wir nutzen `@RawQuery` + `SimpleSQLiteQuery`, weil die Anzahl der Tokens zur
+        // Compile-Zeit unbekannt ist. SQL-Struktur ist statisch (LIKE-Klauseln werden
+        // programmatisch zusammengesetzt), Tokenwerte fließen ausschließlich als
+        // gebundene `?`-Args — damit ist SQL-Injection ausgeschlossen.
         val tokenClauses = tokens.joinToString(separator = " AND ") { token ->
             val pattern = "%$token%"
             // 4 Spalten → 4× das gleiche Pattern als Arg
@@ -352,6 +427,20 @@ class EmailRepositoryImpl @Inject constructor(
     override suspend fun findInboxMail(uid: Long): EmailEntity? =
         dao.findByUid(EmailEntity.FOLDER_INBOX, uid)
 
+    override suspend fun findMail(folder: String, uid: Long): EmailEntity? = dao.findByUid(folder, uid)
+
+    override fun observeFolders(): Flow<List<MailFolderEntity>> = folderDao.observeAll()
+
+    override suspend fun openServerFolder(path: String) {
+        if (!folderSync.isSyncedInBackground(path)) folderSync.loadOnOpen(path)
+    }
+
+    override suspend fun refreshFolders(force: Boolean) = folderSync.refreshFolderList(force)
+
+    override suspend fun setFolderNotify(path: String, value: Boolean) = folderDao.setNotify(path, value)
+
+    override suspend fun setFolderShowInInbox(path: String, value: Boolean) = folderDao.setShowInInbox(path, value)
+
     override suspend fun toggleStar(email: EmailEntity) {
         val starred = !email.isStarred
         dao.setStarred(email.rowId, starred)
@@ -464,6 +553,7 @@ class EmailRepositoryImpl @Inject constructor(
         // Sent-Folder sync — Best-Effort: Failure hier soll den Inbox-Sync nicht
         // entwerten (Inbox-Headers/Prune sind oben schon committed).
         runCatching { syncSent() }.onFailure { Timber.w(it, "Sent-Sync fehlgeschlagen") }
+        syncServerFolders()
         settings.setLastEmailSyncEpoch(System.currentTimeMillis())
 
         // Mitteilungen für inzwischen gelesene, verschwundene oder auf dem Server (z.B.
@@ -585,28 +675,26 @@ class EmailRepositoryImpl @Inject constructor(
         Timber.i("Sent-Sync persisted: total=${mapped.size} new=${toInsert.size} server=$serverFolder")
     }
 
-    private fun ImapHeaders.toEntity(folder: String): EmailEntity = EmailEntity(
-        rowId = 0L,
-        uid = uid,
-        folder = folder,
-        fromAddress = fromAddress,
-        fromName = fromName,
-        subject = subject,
-        snippet = snippet,
-        bodyPlain = null,
-        bodyHtml = null,
-        attachmentsJson = null,
-        toAddresses = toAddresses.takeIf { it.isNotEmpty() }?.joinToString(", "),
-        ccAddresses = ccAddresses.takeIf { it.isNotEmpty() }?.joinToString(", "),
-        bccAddresses = bccAddresses.takeIf { it.isNotEmpty() }?.joinToString(", "),
-        hasAttachments = hasAttachments,
-        hasCalendarInvite = hasCalendarInvite,
-        receivedAt = receivedAt,
-        isRead = isRead,
-        isStarred = isStarred,
-        messageId = messageId,
-        referencesHeader = referencesHeader
-    )
+    /**
+     * Server-Ordner abgleichen, Best-Effort wie [syncSent]: Fehler werden nur geloggt.
+     * Die Ordnerliste läuft getrennt, damit ein Fehler dort den Abgleich der schon
+     * bekannten Ordner nicht verhindert.
+     */
+    private suspend fun syncServerFolders() {
+        runCatching { folderSync.refreshFolderList(force = false) }
+            .onFailure { Timber.w(it, "Ordnerliste nicht abrufbar") }
+        runCatching { folderSync.sync() }
+            .onSuccess { outcome ->
+                // Mitteilungen und Aufräumen für Ordner-Mails folgen gesondert; bis dahin
+                // nur protokollieren (nicht über die Posteingangs-Meldungen, deren IDs
+                // und Schlüssel nur die UID kennen).
+                Timber.i(
+                    "Ordner-Sync: ${outcome.newUnread.size} neu ungelesen, " +
+                        "${outcome.serverReadKeys.size} auf dem Server gelesen"
+                )
+            }
+            .onFailure { Timber.w(it, "Ordner-Sync fehlgeschlagen") }
+    }
 
     private suspend fun prefetchBodies(limit: Int) {
         val pending = dao.pendingBodies(EmailEntity.FOLDER_INBOX, limit)

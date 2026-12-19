@@ -46,6 +46,17 @@ class SettingsDataStore @Inject constructor(
     val lastEmailSyncEpoch: Flow<Long> = dataStore.data
         .map { it[KEY_LAST_EMAIL_SYNC] ?: 0L }
 
+    /**
+     * `true`, sobald der allererste Abgleich der Server-Ordner gelaufen ist. Bis dahin
+     * bleiben alle Ordner-Mails still (kein Mitteilungs-Schwall nach dem Update).
+     */
+    val mailFoldersInitialized: Flow<Boolean> = dataStore.data
+        .map { it[KEY_MAIL_FOLDERS_INITIALIZED] ?: false }
+
+    /** Zeitpunkt des letzten Abrufs der Ordnerliste vom Server, 0 wenn noch nie. */
+    val mailFolderListFetchedAt: Flow<Long> = dataStore.data
+        .map { it[KEY_MAIL_FOLDER_LIST_FETCHED_AT] ?: 0L }
+
     val lastMensaRefreshEpoch: Flow<Long> = dataStore.data
         .map { it[KEY_LAST_MENSA_REFRESH] ?: 0L }
 
@@ -414,6 +425,14 @@ class SettingsDataStore @Inject constructor(
         dataStore.edit { it[KEY_LAST_EMAIL_SYNC] = epoch }
     }
 
+    suspend fun setMailFoldersInitialized(value: Boolean) {
+        dataStore.edit { it[KEY_MAIL_FOLDERS_INITIALIZED] = value }
+    }
+
+    suspend fun setMailFolderListFetchedAt(epochMillis: Long) {
+        dataStore.edit { it[KEY_MAIL_FOLDER_LIST_FETCHED_AT] = epochMillis }
+    }
+
     suspend fun setLastMensaRefreshEpoch(epoch: Long) {
         dataStore.edit { it[KEY_LAST_MENSA_REFRESH] = epoch }
     }
@@ -551,6 +570,8 @@ class SettingsDataStore @Inject constructor(
         private val KEY_MAIL_DELETE_LOCAL_ONLY = booleanPreferencesKey("mail_delete_local_only")
         private val KEY_MAIL_NOTIFICATION_SHOW_CONTENT = booleanPreferencesKey("mail_notification_show_content")
         private val KEY_MAIL_MUTE_RUNDMAIL = booleanPreferencesKey("mail_mute_rundmail")
+        private val KEY_MAIL_FOLDERS_INITIALIZED = booleanPreferencesKey("mail_folders_initialized")
+        private val KEY_MAIL_FOLDER_LIST_FETCHED_AT = longPreferencesKey("mail_folder_list_fetched_at")
         // Schlüssel-Strings bewusst noch mit "mail_"-Präfix: der Push-Sync war
         // ursprünglich reiner Mail-Push, so bleiben bestehende Werte erhalten.
         private val KEY_PUSH_SYNC_ENABLED = booleanPreferencesKey("mail_push_enabled")

@@ -92,6 +92,30 @@ class MailFolderDaoTest {
     }
 
     @Test
+    fun observeInboxWithFolders_mischt_inbox_und_gelistete_ordner_nach_datum() = runTest {
+        val emailDao = db.emailDao()
+        emailDao.upsert(
+            listOf(
+                mail("INBOX", 1),
+                mail("srv:Projekte", 4),
+                mail("srv:Andere", 5),
+                mail("Sent", 6),
+                mail("INBOX", 3),
+                mail("srv:Projekte", 2).copy(isHiddenLocally = true)
+            )
+        )
+
+        val rows = emailDao.observeInboxWithFolders(listOf("srv:Projekte")).first()
+
+        assertEquals(
+            listOf(FolderUid("srv:Projekte", 4), FolderUid("INBOX", 3), FolderUid("INBOX", 1)),
+            rows.map { FolderUid(it.folder, it.uid) }
+        )
+        // Ohne gelistete Ordner bleibt es beim reinen Posteingang.
+        assertEquals(listOf(3L, 1L), emailDao.observeInboxWithFolders(emptyList()).first().map { it.uid })
+    }
+
+    @Test
     fun unreadKeys_liefert_inbox_und_server_ordner() = runTest {
         db.emailDao().upsert(
             listOf(

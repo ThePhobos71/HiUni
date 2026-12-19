@@ -66,6 +66,8 @@ class EmailRepositoryFlagSyncTest {
             presenter = mockk(relaxed = true),
             notificationLog = mockk(relaxed = true),
             flagStore = flagStore,
+            folderDao = mockk(relaxed = true),
+            folderSync = mockk(relaxed = true),
             context = mockk<Context>(relaxed = true),
             io = dispatcher,
             appScope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -254,5 +256,28 @@ class EmailRepositoryFlagSyncTest {
         coVerify(exactly = 1) { dao.setRead(7L, true) }
         coVerify(exactly = 0) { imap.setFlag(any(), any(), any(), any(), any(), any()) }
         assertTrue(flagStore.pending().isEmpty())
+    }
+
+    @Test
+    fun `Flag einer Ordner-Mail geht an den Server-Pfad ohne srv-Praefix`() = runTest(dispatcher) {
+        val folderMail = inboxMail.copy(rowId = 8L, uid = 5L, folder = "srv:Projekte/2026")
+        coEvery { dao.findByRowId(8L) } returns folderMail
+        coEvery { imap.setFlag(5L, MailFlag.SEEN, true, "Projekte/2026", any(), any()) } returns true
+
+        repo.markRead(8L, true)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { imap.setFlag(5L, MailFlag.SEEN, true, "Projekte/2026", any(), any()) }
+        assertTrue(flagStore.pending().isEmpty())
+    }
+
+    @Test
+    fun `Loeschen einer Ordner-Mail trifft den Server-Pfad`() = runTest(dispatcher) {
+        every { settings.mailDeleteLocalOnly } returns flowOf(false)
+        val folderMail = inboxMail.copy(rowId = 8L, uid = 5L, folder = "srv:Projekte")
+
+        repo.deleteEmail(folderMail)
+
+        coVerify(exactly = 1) { imap.deleteByUid(5L, "Projekte", any(), any()) }
     }
 }

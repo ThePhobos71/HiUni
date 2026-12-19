@@ -8,6 +8,11 @@ import de.transio.hiuni.core.notifications.data.NotificationKind
 import de.transio.hiuni.core.notifications.data.NotificationLogDao
 import de.transio.hiuni.core.notifications.data.NotificationLogRepositoryImpl
 import de.transio.hiuni.core.notifications.data.NotificationRefRow
+import de.transio.hiuni.core.common.AppResult
+import de.transio.hiuni.feature.email.data.folders.MailFolderDao
+import de.transio.hiuni.feature.email.data.folders.MailFolderEntity
+import de.transio.hiuni.feature.email.data.folders.MailFolderRole
+import de.transio.hiuni.feature.email.data.folders.MailFolderSync
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -18,7 +23,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Clock
 import java.time.Instant
 
 /**
@@ -34,6 +41,7 @@ class EmailRepositoryNotificationTest {
     private val settings = mockk<SettingsDataStore>(relaxed = true)
     private val presenter = mockk<NotificationPresenter>(relaxed = true)
     private val logDao = mockk<NotificationLogDao>(relaxed = true)
+    private val folderDao = mockk<MailFolderDao>(relaxed = true)
 
     private fun repo() = EmailRepositoryImpl(
         dao = dao,
@@ -43,6 +51,8 @@ class EmailRepositoryNotificationTest {
         presenter = presenter,
         notificationLog = NotificationLogRepositoryImpl(logDao),
         flagStore = mockk(relaxed = true),
+        folderDao = folderDao,
+        folderSync = MailFolderSync(imap, dao, folderDao, settings, Clock.systemUTC()),
         context = mockk<Context>(relaxed = true),
         io = Dispatchers.Unconfined,
         appScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -59,6 +69,8 @@ class EmailRepositoryNotificationTest {
         every { settings.lastEmailSyncEpoch } returns flowOf(0L)
         every { settings.mailRequiresBiometric } returns flowOf(false)
         every { presenter.activeNotificationIds() } returns emptySet()
+        every { settings.mailFoldersInitialized } returns flowOf(true)
+        every { settings.mailFolderListFetchedAt } returns flowOf(0L)
     }
 
     private fun mailId(uid: Long) = MailNotificationPlanner.systemIdFor(uid)
@@ -248,4 +260,25 @@ class EmailRepositoryNotificationTest {
         rowId = rowId, uid = uid, folder = EmailEntity.FOLDER_INBOX, fromAddress = "a@b.de", fromName = null,
         subject = "s", snippet = "", bodyPlain = null, receivedAt = Instant.EPOCH
     )
+
+    @Test
+    fun ordner_sync_fehler_laesst_refresh_erfolgreich() = runBlocking {
+        coEvery { dao.knownUids(EmailEntity.FOLDER_INBOX) } returns listOf(1L)
+        coEvery { imap.fetchHeaders(any(), any(), any(), "INBOX") } returns listOf(header(1))
+        coEvery { folderDao.all() } returns listOf(
+            MailFolderEntity(
+                path = "Projekte", displayName = "Projekte", parentPath = null, depth = 0,
+                role = MailFolderRole.NORMAL, selectable = true, synced = true, notify = true,
+                showInInbox = false, uidValidity = null, uidNext = null, messageCount = null,
+                unreadCount = 0, lastSyncedAt = null, discoveredAt = 0L, sortIndex = 0
+            )
+        )
+        coEvery { imap.syncFolders(any(), any()) } throws RuntimeException("Login fehlgeschlagen")
+
+        val result = repo().refresh(force = true)
+
+        assertTrue(result is AppResult.Success)
+        coVerify(exactly = 1) { imap.syncFolders(any(), any()) }
+        coVerify { settings.setLastEmailSyncEpoch(any()) }
+    }
 }

@@ -89,6 +89,16 @@ class EmailComposeViewModelTest {
 
         override suspend fun archiveEmail(email: de.transio.hiuni.feature.email.data.EmailEntity): AppResult<Unit> =
             AppResult.Success(Unit)
+
+        override fun observeFolders() =
+            MutableStateFlow(emptyList<de.transio.hiuni.feature.email.data.folders.MailFolderEntity>())
+        override fun observeServerFolder(path: String, query: String) =
+            MutableStateFlow(emptyList<de.transio.hiuni.feature.email.data.EmailEntity>())
+        override suspend fun openServerFolder(path: String) {}
+        override suspend fun refreshFolders(force: Boolean) {}
+        override suspend fun setFolderNotify(path: String, value: Boolean) {}
+        override suspend fun setFolderShowInInbox(path: String, value: Boolean) {}
+        override suspend fun findMail(folder: String, uid: Long): de.transio.hiuni.feature.email.data.EmailEntity? = null
     }
 
     private val repository = FakeEmailRepository()
