@@ -148,7 +148,8 @@ interface EmailRepository {
 
     /**
      * Beim Öffnen eines Ordners: läuft er nicht im Hintergrund-Sync mit (Papierkorb, Spam,
-     * Entwürfe oder jenseits der 40), werden seine Mails jetzt geladen. Wirft bei Fehlern.
+     * Entwürfe oder jenseits der 40) oder wurde er noch nie abgeglichen, werden seine Mails
+     * jetzt geladen. Wirft bei Fehlern.
      */
     suspend fun openServerFolder(path: String)
 
@@ -434,7 +435,7 @@ class EmailRepositoryImpl @Inject constructor(
     override fun observeFolders(): Flow<List<MailFolderEntity>> = folderDao.observeAll()
 
     override suspend fun openServerFolder(path: String) {
-        if (!folderSync.isSyncedInBackground(path)) folderSync.loadOnOpen(path)
+        if (folderSync.needsLoadOnOpen(path)) folderSync.loadOnOpen(path)
     }
 
     override suspend fun refreshFolders(force: Boolean) = folderSync.refreshFolderList(force)

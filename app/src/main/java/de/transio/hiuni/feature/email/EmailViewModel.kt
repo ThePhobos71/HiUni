@@ -20,6 +20,9 @@ import de.transio.hiuni.feature.email.data.EmailAttachments
 import de.transio.hiuni.feature.email.data.EmailEntity
 import de.transio.hiuni.feature.email.data.EmailRepository
 import de.transio.hiuni.feature.email.data.IcsInvite
+import de.transio.hiuni.feature.email.data.folders.MailFolderEntity
+import de.transio.hiuni.feature.email.data.folders.MailFolderRules
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -31,6 +34,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -55,6 +59,10 @@ class EmailViewModel @Inject constructor(
     private val _folder = MutableStateFlow(EmailFolder.INBOX)
     /** Filter im Posteingang, `null` = alle. Gilt nur für [EmailFolder.INBOX]. */
     private val _category = MutableStateFlow<MailCategory?>(null)
+    /** Pfad des geöffneten Server-Ordners, `null` = einer der festen Ordner aus [_folder]. */
+    private val _serverPath = MutableStateFlow<String?>(null)
+    private val _isFolderSheetOpen = MutableStateFlow(false)
+    private val _isRefreshingFolders = MutableStateFlow(false)
     private val _isSearchOpen = MutableStateFlow(false)
     private val _searchQuery = MutableStateFlow("")
     private val _selectedId = MutableStateFlow<Long?>(null)
@@ -93,26 +101,36 @@ class EmailViewModel @Inject constructor(
         .distinctUntilChanged()
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val emailsFlow = combine(_folder, debouncedQuery) { folder, query ->
-        folder to query
-    }.flatMapLatest { (folder, query) ->
-        repository.observeSearch(folder, query)
+    private val emailsFlow = combine(_folder, _serverPath, debouncedQuery) { folder, path, query ->
+        Triple(folder, path, query)
+    }.flatMapLatest { (folder, path, query) ->
+        if (path != null) repository.observeServerFolder(path, query)
+        else repository.observeSearch(folder, query)
     }.combine(_category) { list, category ->
-        if (category == null || _folder.value != EmailFolder.INBOX) list
+        if (category == null || !isInboxView()) list
         else list.filter { MailCategorizer.categorize(it) == category }
     }
 
+    // Leere Liste vorweg, damit der Bildschirm nicht auf die Ordnerliste wartet.
+    private val foldersFlow = repository.observeFolders().onStart { emit(emptyList()) }
+
+    private val folderSheetFlow = combine(foldersFlow, _isFolderSheetOpen, _isRefreshingFolders) { folders, open, refreshing ->
+        FolderSheet(folders, open, refreshing)
+    }
+
+    private fun isInboxView() = _serverPath.value == null && _folder.value == EmailFolder.INBOX
+
     val state: StateFlow<EmailUiState> = combine(
-        combine(_folder, emailsFlow, _selectedId, _openedFromSearch) { f, list, id, fromSearch ->
+        combine(_folder, emailsFlow, _selectedId, _openedFromSearch, _serverPath) { f, list, id, fromSearch, path ->
             val selected = id?.let { rowId ->
                 list.firstOrNull { it.rowId == rowId }
                     ?: fromSearch?.takeIf { it.rowId == rowId }
             }
-            FolderSelection(f, list, id, selected)
+            FolderSelection(f, list, id, selected, path)
         },
         combine(_bodyPlain, _bodyHtml, _attachments, _invite) { p, h, a, inv -> BodyBundle(p, h, a, inv) },
         combine(_isRefreshing, _isLoadingBody, _downloadingPart, _isLoading) { r, lb, d, l -> RefreshFlags(r, lb, d, l) },
-        combine(_error, _info, _hasCredentials) { e, i, hc -> Triple(e, i, hc) },
+        combine(_error, _info, _hasCredentials, folderSheetFlow) { e, i, hc, sheet -> ErrorsAndFolders(e, i, hc, sheet) },
         combine(
             combine(_isSearchOpen, _searchQuery, _swipeRight, _swipeLeft) { open, q, sr, sl ->
                 SearchAndSwipe(open, q, sr, sl)
@@ -120,9 +138,9 @@ class EmailViewModel @Inject constructor(
             combine(_requiresBiometric, _isUnlocked) { req, unl -> req to unl }
         ) { searchSwipe, lock -> SearchSwipeLock(searchSwipe, lock.first, lock.second) }
     ) { folderAndList, body, flagsTriple, errInfoCreds, ssl ->
-        val (folder, emails, selectedId, selectedEmail) = folderAndList
+        val (folder, emails, selectedId, selectedEmail, serverPath) = folderAndList
         val (refreshing, loadingBody, downloading, loading) = flagsTriple
-        val (error, info, hasCreds) = errInfoCreds
+        val (error, info, hasCreds, sheet) = errInfoCreds
         EmailUiState(
             folder = folder,
             emails = emails,
@@ -142,10 +160,15 @@ class EmailViewModel @Inject constructor(
             searchQuery = ssl.search.searchQuery,
             swipeRightAction = ssl.search.swipeRight,
             swipeLeftAction = ssl.search.swipeLeft,
-            category = if (folder == EmailFolder.INBOX) _category.value else null,
+            category = if (folder == EmailFolder.INBOX && serverPath == null) _category.value else null,
             requiresBiometric = ssl.requiresBiometric,
             isUnlocked = ssl.isUnlocked,
-            isContentLoaded = true
+            isContentLoaded = true,
+            serverFolder = serverPath?.let { path -> sheet.folders.firstOrNull { it.path == path } },
+            folders = sheet.folders,
+            folderUnreadBadge = sheet.folders.filter { it.notify }.sumOf { it.unreadCount },
+            isFolderSheetOpen = sheet.isOpen,
+            isRefreshingFolders = sheet.isRefreshing
         )
     }.stateIn(
         viewModelScope,
@@ -176,8 +199,9 @@ class EmailViewModel @Inject constructor(
             }
         }
         // Deep-Link aus der Spotlight-Suche (Mail-Treffer) oder aus einer Neue-Mail-
-        // Mitteilung (UID): beide stammen aus dem Posteingang. Ordner und In-Tab-Suche
-        // zurücksetzen, sonst stünde das Detail ohne passende Liste dahinter.
+        // Mitteilung (UID). Die Mail geht in der Ansicht ihres Ordners auf (Posteingang
+        // oder Server-Ordner), In-Tab-Suche wird zurückgesetzt, sonst stünde das Detail
+        // ohne passende Liste dahinter.
         viewModelScope.launch {
             searchSelection.collectPending<PendingSearchSelection.Email> { selection ->
                 openAfterUnlock { selection.email }
@@ -192,12 +216,24 @@ class EmailViewModel @Inject constructor(
                 }
             }
         }
+        viewModelScope.launch {
+            searchSelection.collectPending<PendingSearchSelection.FolderMail> { selection ->
+                openAfterUnlock {
+                    repository.findMail(selection.folder, selection.uid).also { found ->
+                        if (found == null) _info.value = FOLDER_MAIL_GONE
+                    }
+                }
+            }
+        }
     }
 
     private var pendingOpen: Job? = null
+    private var folderOpen: Job? = null
 
     private companion object {
         const val MAIL_GONE = "Diese Mail liegt nicht mehr im Posteingang"
+        const val FOLDER_MAIL_GONE = "Diese Mail liegt nicht mehr in diesem Ordner"
+        const val FOLDER_LOAD_FAILED = "Ordner konnte nicht geladen werden"
     }
 
     /**
@@ -213,6 +249,12 @@ class EmailViewModel @Inject constructor(
             val required = runCatching { settings.mailRequiresBiometric.first() }.getOrDefault(true)
             if (required) _isUnlocked.first { it }
             val email = resolve() ?: return@launch
+            // Mails aus Server-Ordnern (auch über "Im Posteingang zeigen") gehen in ihrer
+            // Ordner-Ansicht auf. Der Ordner wird nicht nachgeladen: die Mail ist schon da.
+            val path = MailFolderRules.pathFromStorageKey(email.folder)
+            folderOpen?.cancel()
+            _isRefreshing.value = false
+            _serverPath.value = path
             _folder.value = EmailFolder.INBOX
             _category.value = null
             closeSearch()
@@ -224,7 +266,68 @@ class EmailViewModel @Inject constructor(
     fun unlockMail() = unlockSession.unlock()
     fun lockMail() = unlockSession.lock()
 
-    fun selectFolder(folder: EmailFolder) { _folder.update { folder } }
+    fun selectFolder(folder: EmailFolder) {
+        folderOpen?.cancel()
+        _isRefreshing.value = false
+        _serverPath.value = null
+        _folder.update { folder }
+    }
+
+    fun openFolderSheet() { _isFolderSheetOpen.value = true }
+
+    fun closeFolderSheet() { _isFolderSheetOpen.value = false }
+
+    /**
+     * Öffnet die Ansicht eines Server-Ordners. Ordner außerhalb des Hintergrund-Syncs und
+     * noch nie abgeglichene werden dabei geladen; das kann warten, solange ein
+     * Hintergrund-Sync läuft, deshalb steht so lange [EmailUiState.isRefreshing].
+     */
+    fun selectServerFolder(path: String) {
+        _isFolderSheetOpen.value = false
+        _category.value = null
+        _serverPath.value = path
+        loadServerFolder(path)
+    }
+
+    private fun loadServerFolder(path: String) {
+        folderOpen?.cancel()
+        folderOpen = viewModelScope.launch {
+            _isRefreshing.value = true
+            try {
+                repository.openServerFolder(path)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Timber.w(t, "Ordner $path nicht geladen")
+                if (_serverPath.value == path) _error.value = FOLDER_LOAD_FAILED
+            } finally {
+                if (_serverPath.value == path) _isRefreshing.value = false
+            }
+        }
+    }
+
+    fun setFolderNotify(path: String, value: Boolean) = viewModelScope.launch {
+        repository.setFolderNotify(path, value)
+    }
+
+    fun setFolderShowInInbox(path: String, value: Boolean) = viewModelScope.launch {
+        repository.setFolderShowInInbox(path, value)
+    }
+
+    /** Pull-to-Refresh im Ordner-Sheet: Ordnerliste sofort vom Server holen. */
+    fun refreshFolders() = viewModelScope.launch {
+        _isRefreshingFolders.value = true
+        try {
+            repository.refreshFolders(force = true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Timber.w(t, "Ordnerliste nicht geladen")
+            _error.value = "Ordnerliste konnte nicht geladen werden"
+        } finally {
+            _isRefreshingFolders.value = false
+        }
+    }
 
     fun selectCategory(category: MailCategory?) { _category.value = category }
 
@@ -292,6 +395,10 @@ class EmailViewModel @Inject constructor(
     }
 
     fun archiveEmail(email: EmailEntity) = viewModelScope.launch {
+        if (!state.value.canArchive(email)) {
+            _info.value = "Archivieren geht nur im Posteingang"
+            return@launch
+        }
         when (val result = repository.archiveEmail(email)) {
             is AppResult.Success -> _info.value = "Mail archiviert"
             is AppResult.Failure -> _error.value =
@@ -372,6 +479,18 @@ class EmailViewModel @Inject constructor(
             is AppResult.Failure -> _error.value =
                 result.error.message ?: "Mailbox nicht erreichbar"
         }
+        // In einer Ordner-Ansicht auch den Ordner selbst holen, falls er nicht im
+        // Hintergrund mitläuft (Papierkorb, Spam, Entwürfe, jenseits der 40).
+        _serverPath.value?.let { path ->
+            try {
+                repository.openServerFolder(path)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Timber.w(t, "Ordner $path nicht geladen")
+                _error.value = FOLDER_LOAD_FAILED
+            }
+        }
         _isLoading.value = false
         _isRefreshing.value = false
     }
@@ -383,7 +502,21 @@ class EmailViewModel @Inject constructor(
         val folder: EmailFolder,
         val emails: List<EmailEntity>,
         val selectedId: Long?,
-        val selectedEmail: EmailEntity?
+        val selectedEmail: EmailEntity?,
+        val serverPath: String?
+    )
+
+    private data class FolderSheet(
+        val folders: List<MailFolderEntity>,
+        val isOpen: Boolean,
+        val isRefreshing: Boolean
+    )
+
+    private data class ErrorsAndFolders(
+        val error: String?,
+        val info: String?,
+        val hasCredentials: Boolean,
+        val sheet: FolderSheet
     )
 
     private data class SearchAndSwipe(

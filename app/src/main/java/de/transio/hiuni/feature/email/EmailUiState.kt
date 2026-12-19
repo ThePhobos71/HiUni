@@ -3,6 +3,7 @@ package de.transio.hiuni.feature.email
 import de.transio.hiuni.feature.email.data.EmailAttachment
 import de.transio.hiuni.feature.email.data.EmailEntity
 import de.transio.hiuni.feature.email.data.IcsInvite
+import de.transio.hiuni.feature.email.data.folders.MailFolderEntity
 
 enum class EmailFolder { INBOX, SENT, ARCHIVE, STARRED }
 
@@ -33,10 +34,25 @@ data class EmailUiState(
      * `false` bis Room zum ersten Mal geliefert hat. Unterscheidet „noch nicht gelesen"
      * von „gelesen und leer", damit der Empty-State nicht vor dem Cache aufblitzt.
      */
-    val isContentLoaded: Boolean = false
+    val isContentLoaded: Boolean = false,
+    /**
+     * Geöffneter Server-Ordner. Gesetzt = Ordner-Ansicht, [folder] wird dann ignoriert.
+     * Während der Ordner beim Öffnen geladen wird, steht [isRefreshing] auf `true`.
+     */
+    val serverFolder: MailFolderEntity? = null,
+    /** Alle Server-Ordner in Baum-Reihenfolge, für das Ordner-Sheet. */
+    val folders: List<MailFolderEntity> = emptyList(),
+    /** Summe der ungelesenen Mails über alle Ordner mit Mitteilungen. */
+    val folderUnreadBadge: Int = 0,
+    val isFolderSheetOpen: Boolean = false,
+    /** Ordnerliste wird im Sheet per Pull-to-Refresh vom Server geholt. */
+    val isRefreshingFolders: Boolean = false
 ) {
     /** Lock-Wall zeigen sobald Setting an UND noch nicht entsperrt. */
     val isLocked: Boolean get() = requiresBiometric && !isUnlocked
     val unreadCount: Int get() = emails.count { !it.isRead }
     val isSearchActive: Boolean get() = isSearchOpen && searchQuery.isNotBlank()
+
+    /** Archivieren per Wischgeste geht nur im Posteingang, nicht in Ordnern, Gesendet oder Archiv. */
+    fun canArchive(email: EmailEntity): Boolean = email.folder == EmailEntity.FOLDER_INBOX
 }

@@ -307,4 +307,19 @@ class MailFolderSyncTest {
         coVerify(exactly = 0) { emailDao.deleteFolder(any()) }
         coVerify(exactly = 0) { settings.setMailFolderListFetchedAt(any()) }
     }
+
+    @Test
+    fun noch_nie_abgeglichener_hintergrund_ordner_wird_beim_oeffnen_geladen() = runBlocking {
+        coEvery { folderDao.all() } returns listOf(folder("Neu", lastSyncedAt = null), folder("Alt"))
+
+        assertTrue(sync.needsLoadOnOpen("Neu"))
+        assertEquals(false, sync.needsLoadOnOpen("Alt"))
+    }
+
+    @Test
+    fun ordner_ausserhalb_des_hintergrund_syncs_wird_beim_oeffnen_geladen() = runBlocking {
+        coEvery { folderDao.all() } returns listOf(folder("Papierkorb", synced = false))
+
+        assertTrue(sync.needsLoadOnOpen("Papierkorb"))
+    }
 }

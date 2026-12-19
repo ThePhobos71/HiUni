@@ -173,6 +173,16 @@ class MailFolderSync @Inject constructor(
         return path in MailFolderRules.syncOrder(candidates.map { it.path to it.notify })
     }
 
+    /**
+     * `true`, wenn [path] beim Öffnen über [loadOnOpen] geladen werden muss: er läuft nicht
+     * im Hintergrund mit, oder er wurde noch nie abgeglichen (neu entdeckt, der nächste
+     * Hintergrund-Sync steht noch aus). Sonst sähe man einen leeren Ordner.
+     */
+    suspend fun needsLoadOnOpen(path: String): Boolean {
+        val folder = folderDao.all().firstOrNull { it.path == path } ?: return false
+        return folder.lastSyncedAt == null || !isSyncedInBackground(path)
+    }
+
     private class Applied(val inserted: List<EmailEntity>, val serverReadKeys: Set<FolderUid>)
 
     /** Schreibt das Ergebnis eines Ordners in die Datenbank, `null` bei Fehler. */
